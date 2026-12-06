@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reason code.
 
 ### Fixed
+- The `validate_package_name`, `validate_track` and `validate_listing_text` tools
+  now match Play's current rules: package-name segments may contain upper-case
+  letters, the app title limit is 30 characters (was 50), and
+  `validate_track` accepts form-factor tracks (`wear:`, `automotive:`, `tv:`,
+  `android_xr:`, `google_play_games_pc:` plus a standard track) and, with the
+  new `allow_custom=true` option, custom closed-testing track names. These
+  validators are advisory and do not gate deploys or listing updates.
 - `get_subscription_status` now returns the purchase `etag` (which
   `defer_subscription_purchase` requires but nothing exposed) and the
   `subscription_state`. `order_id` reads the line item's

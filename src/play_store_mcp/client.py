@@ -94,6 +94,10 @@ MAX_RETRIES = 3
 INITIAL_BACKOFF = 1.0  # seconds
 MAX_BACKOFF = 32.0  # seconds
 
+# Form-factor track prefixes (developers.google.com/android-publisher/tracks),
+# used as "<prefix>:<standard track>", e.g. "wear:production".
+_FORM_FACTOR_TRACK_PREFIXES = ("wear", "automotive", "tv", "android_xr", "google_play_games_pc")
+
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
 _MIME_TYPE_APK = "application/vnd.android.package-archive"
@@ -437,39 +441,48 @@ class PlayStoreClient:
             )
 
         # Check for invalid characters
-        if not re.match(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", package_name):
+        if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$", package_name):
             errors.append(
                 ValidationResult(
                     field="package_name",
-                    message="Package name must start with lowercase letter and contain only lowercase letters, numbers, underscores, and dots",
+                    message="Package name segments must start with a letter and contain only letters, numbers, underscores, and dots",
                     value=package_name,
                 )
             )
 
         return errors
 
-    def validate_track(self, track: str) -> list[ValidationResult]:
+    def validate_track(self, track: str, allow_custom: bool = False) -> list[ValidationResult]:
         """Validate track name.
+
+        Standard tracks (internal, alpha, beta, production) and form-factor
+        tracks written ``<prefix>:<standard track>`` (e.g. ``wear:production``)
+        are always valid. Closed-testing tracks can have custom names, which are
+        only accepted when ``allow_custom`` is True.
 
         Args:
             track: Track name to validate.
+            allow_custom: Accept any other non-empty name (custom closed track).
 
         Returns:
             List of validation errors (empty if valid).
         """
-        errors: list[ValidationResult] = []
-        valid_tracks = ["internal", "alpha", "beta", "production"]
+        standard = ["internal", "alpha", "beta", "production"]
+        prefix, _, base = track.partition(":")
+        is_form_factor = prefix in _FORM_FACTOR_TRACK_PREFIXES and base in standard
+        is_custom = allow_custom and bool(track.strip())
 
-        if track not in valid_tracks:
-            errors.append(
-                ValidationResult(
-                    field="track",
-                    message=f"Track must be one of: {', '.join(valid_tracks)}",
-                    value=track,
-                )
-            )
+        if track in standard or is_form_factor or is_custom:
+            return []
 
-        return errors
+        hint = (
+            "Track must be one of: "
+            f"{', '.join(standard)}, or <prefix>:<track> with prefix one of: "
+            f"{', '.join(_FORM_FACTOR_TRACK_PREFIXES)}"
+        )
+        if not allow_custom:
+            hint += " (pass allow_custom=true for a custom closed-testing track name)"
+        return [ValidationResult(field="track", message=hint, value=track)]
 
     def validate_listing_text(
         self,
@@ -480,7 +493,7 @@ class PlayStoreClient:
         """Validate store listing text lengths.
 
         Args:
-            title: App title (max 50 chars).
+            title: App title (max 30 chars).
             short_description: Short description (max 80 chars).
             full_description: Full description (max 4000 chars).
 
@@ -489,11 +502,11 @@ class PlayStoreClient:
         """
         errors: list[ValidationResult] = []
 
-        if title and len(title) > 50:
+        if title and len(title) > 30:
             errors.append(
                 ValidationResult(
                     field="title",
-                    message="Title must be 50 characters or less",
+                    message="Title must be 30 characters or less",
                     value=f"{len(title)} characters",
                 )
             )
@@ -4235,7 +4248,7 @@ class PlayStoreClient:
         Args:
             package_name: App package name.
             language: Language code (e.g., en-US, es-ES).
-            title: App title (max 50 characters).
+            title: App title (max 30 characters).
             full_description: Full description (max 4000 characters).
             short_description: Short description (max 80 characters).
             video: YouTube video URL.

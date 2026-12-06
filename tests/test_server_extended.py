@@ -740,7 +740,16 @@ class TestValidationTools:
 
         result = validate_track("production")
 
-        mock_client.validate_track.assert_called_once_with("production")
+        mock_client.validate_track.assert_called_once_with("production", allow_custom=False)
+        assert result["valid"] is True
+
+    def test_validate_track_tool_forwards_allow_custom(self, mock_client: MagicMock) -> None:
+        """allow_custom is passed through to the client validator."""
+        mock_client.validate_track.return_value = []
+
+        result = validate_track("My Closed Track", allow_custom=True)
+
+        mock_client.validate_track.assert_called_once_with("My Closed Track", allow_custom=True)
         assert result["valid"] is True
 
     def test_validate_listing_text(self, mock_client: MagicMock) -> None:

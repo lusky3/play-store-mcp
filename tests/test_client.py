@@ -641,8 +641,14 @@ class TestValidation:
         client: PlayStoreClient,
     ) -> None:
         """Test validating package name with invalid format."""
-        errors = client.validate_package_name("Com.Example.MyApp")
+        errors = client.validate_package_name("1com.example")
         assert len(errors) > 0
+
+    def test_package_name_accepts_mixed_case(self, client: PlayStoreClient) -> None:
+        """Play allows upper-case letters in package names."""
+        assert client.validate_package_name("com.Example.MyApp") == []
+        assert client.validate_package_name("1com.example") != []
+        assert client.validate_package_name("com") != []
 
     def test_validate_track_valid(
         self,
@@ -660,6 +666,29 @@ class TestValidation:
         """Test validating invalid track name."""
         errors = client.validate_track("staging")
         assert len(errors) > 0
+
+    def test_track_accepts_form_factor_prefixes(self, client: PlayStoreClient) -> None:
+        """Form-factor tracks are <prefix>:<standard track>."""
+        for track in [
+            "wear:production",
+            "automotive:beta",
+            "tv:internal",
+            "android_xr:alpha",
+            "google_play_games_pc:production",
+        ]:
+            assert client.validate_track(track) == [], track
+        assert client.validate_track("bogus:production") != []
+        assert client.validate_track("wear:bogus") != []
+
+    def test_track_custom_name_requires_allow_custom(self, client: PlayStoreClient) -> None:
+        """Closed-testing tracks have custom names, accepted only on request."""
+        assert client.validate_track("My Closed Track") != []
+        assert client.validate_track("My Closed Track", allow_custom=True) == []
+        for blank in ["", "   "]:
+            assert client.validate_track(blank) != []
+            assert client.validate_track(blank, allow_custom=True) != []
+        assert client.validate_track("prod") != []
+        assert client.validate_track("wear:production", allow_custom=True) == []
 
     def test_validate_listing_text_valid(
         self,
@@ -681,6 +710,17 @@ class TestValidation:
         errors = client.validate_listing_text(title="A" * 51)
         assert len(errors) > 0
         assert any("title" in e.field.lower() for e in errors)
+
+    def test_title_limit_is_30(self, client: PlayStoreClient) -> None:
+        """Play Console caps the app title at 30 characters."""
+        assert client.validate_listing_text(title="A" * 30) == []
+        errors = client.validate_listing_text(title="A" * 31)
+        assert len(errors) == 1
+        assert "30" in errors[0].message
+        assert client.validate_listing_text(short_description="B" * 80) == []
+        assert client.validate_listing_text(short_description="B" * 81) != []
+        assert client.validate_listing_text(full_description="C" * 4000) == []
+        assert client.validate_listing_text(full_description="C" * 4001) != []
 
 
 class TestBatchOperations:

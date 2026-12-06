@@ -2318,7 +2318,7 @@ def update_listing(
     Args:
         package_name: App package name
         language: Language code (e.g., en-US, es-ES, fr-FR)
-        title: App title (max 50 characters, optional)
+        title: App title (max 30 characters, optional)
         full_description: Full description (max 4000 characters, optional)
         short_description: Short description (max 80 characters, optional)
         video: YouTube video URL (optional)
@@ -3455,18 +3455,23 @@ def validate_package_name(package_name: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def validate_track(track: str) -> dict[str, Any]:
+def validate_track(track: str, allow_custom: bool = False) -> dict[str, Any]:
     """Validate track name before using it in deployment operations.
 
     Args:
-        track: Track name to validate (internal, alpha, beta, production)
+        track: Track name to validate. Standard tracks (internal, alpha, beta,
+            production) and form-factor tracks written <prefix>:<track> (prefix
+            one of wear, automotive, tv, android_xr, google_play_games_pc, e.g.
+            wear:production) are always valid.
+        allow_custom: Also accept any other non-empty name, for custom
+            closed-testing tracks (default False)
 
     Returns:
         Validation result with any errors found
     """
     client = get_client_from_context()
 
-    errors = client.validate_track(track)
+    errors = client.validate_track(track, allow_custom=allow_custom)
     return {
         "valid": len(errors) == 0,
         "errors": [error.model_dump() for error in errors],
@@ -3483,7 +3488,7 @@ def validate_listing_text(
     """Validate store listing text lengths before updating.
 
     Args:
-        title: App title (max 50 characters)
+        title: App title (max 30 characters)
         short_description: Short description (max 80 characters)
         full_description: Full description (max 4000 characters)
 
