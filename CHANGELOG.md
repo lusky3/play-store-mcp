@@ -12,10 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Upgraded `authlib` 1.9.1 → 1.9.11 (1.9.1, shipped in 0.7.0, has 4 newly
+  reported vulnerabilities; 1.9.6 is the first clean release), `dnspython` 2.9.0
+  → 2.9.2, and `opentelemetry-api` 1.45.1 → 1.46.1, each of which has a newly
+  reported advisory.
 - The published package metadata now requires `urllib3>=2.8.0` and
-  `authlib>=1.9.1`, as it already did `pyjwt>=2.15.1`. 0.7.0's lockfile and
-  Docker image already had these versions, but `pip install play-store-mcp`
+  `authlib>=1.9.6`, as it already did `pyjwt>=2.15.1`. 0.7.0's lockfile and
+  Docker image already had patched `urllib3`, but `pip install play-store-mcp`
   could keep an older, vulnerable copy that was already installed.
+
+### Dependencies
+- `uv.lock` is now written in lock format revision 5, which the pinned `uv`
+  0.13.6 (and Dependabot) produce whenever the lockfile changes.
 
 ### Planned
 - Consolidate and reduce the MCP tool surface (now 117 tools) by grouping
