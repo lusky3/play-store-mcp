@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   previous behavior. Failure messages now also carry Google's machine-readable
   reason code.
 
+### Fixed
+- `list_voided_purchases` now includes subscription voids by default (it sent
+  no `type`, so Google returned in-app product voids only). New parameters
+  `include_subscriptions`, `start_time_millis`, `end_time_millis` and
+  `include_partial_refunds` expose the API's filters, and results gain
+  `voided_quantity` and `purchase_time`. Key rows on `order_id`: subscription
+  voids can share a `purchase_token`. Google rejects `start_time_millis` older
+  than 30 days.
+
 ### Dependencies
 - Bumped `google-api-python-client` 2.201.0 → 2.203.0, whose bundled Android
   Publisher definition (revision 20261117) adds the `subscriptionsv2` offer

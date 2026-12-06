@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -760,6 +761,100 @@ class TestVoidedPurchases:
 
         with pytest.raises(PlayStoreClientError, match="Failed to list voided purchases"):
             client.list_voided_purchases("com.example.app")
+
+    def test_voided_default_requests_type_1(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Subscriptions are included by default (type=1); False omits the key."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.return_value = {}
+
+        client.list_voided_purchases("com.example.app")
+        assert list_mock.call_args.kwargs["type"] == 1
+
+        client.list_voided_purchases("com.example.app", include_subscriptions=False)
+        assert "type" not in list_mock.call_args.kwargs
+
+    def test_voided_time_filters_are_sent_as_strings(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """startTime/endTime are int64 query values and must be strings; None omits them."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.return_value = {}
+
+        client.list_voided_purchases(
+            "com.example.app",
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+        )
+        kwargs = list_mock.call_args.kwargs
+        assert kwargs["startTime"] == "1700000000000"
+        assert kwargs["endTime"] == "1700086400000"
+
+        client.list_voided_purchases("com.example.app")
+        kwargs = list_mock.call_args.kwargs
+        assert "startTime" not in kwargs
+        assert "endTime" not in kwargs
+
+    def test_voided_partial_refund_flag(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """includeQuantityBasedPartialRefund is only sent when requested."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.return_value = {}
+
+        client.list_voided_purchases("com.example.app")
+        assert "includeQuantityBasedPartialRefund" not in list_mock.call_args.kwargs
+
+        client.list_voided_purchases("com.example.app", include_partial_refunds=True)
+        assert list_mock.call_args.kwargs["includeQuantityBasedPartialRefund"] is True
+
+    def test_voided_maps_quantity_and_purchase_time(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """voidedQuantity and purchaseTimeMillis are mapped; purchase_time is UTC."""
+        _mock_service.purchases.return_value.voidedpurchases.return_value.list.return_value.execute.return_value = {
+            "voidedPurchases": [
+                {
+                    "purchaseToken": "tok1",
+                    "orderId": "order1",
+                    "voidedQuantity": 2,
+                    "purchaseTimeMillis": "1700000000000",
+                    "voidedTimeMillis": "1700000100000",
+                }
+            ]
+        }
+
+        voided = client.list_voided_purchases("com.example.app")
+
+        assert voided[0].voided_quantity == 2
+        assert voided[0].purchase_time == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
+        assert voided[0].voided_time == datetime(2023, 11, 14, 22, 15, tzinfo=UTC)
+
+    def test_voided_keeps_rows_sharing_a_purchase_token(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Subscription voids can share a purchaseToken; rows must not be deduplicated."""
+        _mock_service.purchases.return_value.voidedpurchases.return_value.list.return_value.execute.return_value = {
+            "voidedPurchases": [
+                {"purchaseToken": "same", "orderId": "GPA.1"},
+                {"purchaseToken": "same", "orderId": "GPA.1..0"},
+            ]
+        }
+
+        voided = client.list_voided_purchases("com.example.app")
+
+        assert [v.order_id for v in voided] == ["GPA.1", "GPA.1..0"]
 
 
 # =========================================================================

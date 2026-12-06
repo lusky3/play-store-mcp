@@ -622,12 +622,22 @@ def get_subscription_status(
 def list_voided_purchases(
     package_name: str,
     max_results: int = 100,
+    start_time_millis: int | None = None,
+    end_time_millis: int | None = None,
+    include_subscriptions: bool = True,
+    include_partial_refunds: bool = False,
 ) -> list[dict[str, Any]]:
     """List voided purchases (refunds, chargebacks).
 
     Args:
         package_name: App package name
         max_results: Maximum number of results (default: 100)
+        start_time_millis: Only voids at or after this epoch-millisecond time
+            (Google rejects values older than 30 days)
+        end_time_millis: Only voids at or before this epoch-millisecond time
+        include_subscriptions: Also return subscription voids (default: True).
+            When True, key rows on order_id: several can share a purchase_token
+        include_partial_refunds: Also return quantity-based partial refunds
 
     Returns:
         List of voided purchases with reason and timing
@@ -637,6 +647,10 @@ def list_voided_purchases(
     voided = client.list_voided_purchases(
         package_name=package_name,
         max_results=max_results,
+        start_time_millis=start_time_millis,
+        end_time_millis=end_time_millis,
+        include_subscriptions=include_subscriptions,
+        include_partial_refunds=include_partial_refunds,
     )
 
     return [v.model_dump() for v in voided]

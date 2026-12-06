@@ -501,8 +501,34 @@ class TestSubscriptionTools:
         mock_client.list_voided_purchases.assert_called_once_with(
             package_name="com.example.app",
             max_results=100,
+            start_time_millis=None,
+            end_time_millis=None,
+            include_subscriptions=True,
+            include_partial_refunds=False,
         )
         assert len(result) == 1
+
+    def test_list_voided_purchases_tool_passes_new_params(self, mock_client: MagicMock) -> None:
+        """The tool forwards the time filters and the subscription/partial flags."""
+        mock_client.list_voided_purchases.return_value = []
+
+        list_voided_purchases(
+            "com.example.app",
+            max_results=5,
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+            include_subscriptions=False,
+            include_partial_refunds=True,
+        )
+
+        mock_client.list_voided_purchases.assert_called_once_with(
+            package_name="com.example.app",
+            max_results=5,
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+            include_subscriptions=False,
+            include_partial_refunds=True,
+        )
 
 
 # =========================================================================

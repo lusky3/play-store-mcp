@@ -129,6 +129,8 @@ class VoidedPurchase(BaseModel):
     voided_time: datetime | None = Field(None, description="Time of voiding")
     voided_reason: int | None = Field(None, description="Reason for voiding")
     voided_source: int | None = Field(None, description="Source of voiding")
+    voided_quantity: int | None = Field(None, description="Quantity voided")
+    purchase_time: datetime | None = Field(None, description="Time of the original purchase")
 
 
 class InAppProduct(BaseModel):

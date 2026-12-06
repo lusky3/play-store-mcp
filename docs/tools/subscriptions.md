@@ -57,8 +57,14 @@ List voided purchases (refunds, chargebacks).
 |---|---|---|---|---|
 | `package_name` | string | Yes | — | App package name |
 | `max_results` | int | No | `100` | Maximum results to return |
+| `start_time_millis` | int | No | — | Only voids at or after this epoch-millisecond time. Google rejects values older than 30 days; the error is returned as-is |
+| `end_time_millis` | int | No | — | Only voids at or before this epoch-millisecond time |
+| `include_subscriptions` | bool | No | `True` | Also return subscription voids (sends `type=1`). `False` returns in-app product voids only |
+| `include_partial_refunds` | bool | No | `False` | Also return quantity-based partial refunds |
 
-Each voided purchase includes: `purchase_token`, `order_id`, `voided_time`, `voided_reason`, `voided_source`
+Each voided purchase includes: `purchase_token`, `order_id`, `purchase_time`, `voided_time`, `voided_quantity`, `voided_reason`, `voided_source`
+
+With subscriptions included, key rows on `order_id`, not `purchase_token`: several rows can share one purchase token.
 
 ```python
 list_voided_purchases("com.example.myapp", max_results=50)

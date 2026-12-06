@@ -201,6 +201,13 @@ def _parse_timestamp(value: dict[str, Any] | None) -> datetime | None:
         return None
 
 
+def _millis_to_datetime(value: str | int | None) -> datetime | None:
+    """Convert an epoch-milliseconds value (int64 JSON strings included) to UTC, or None."""
+    if not value:
+        return None
+    return datetime.fromtimestamp(int(value) / 1000, tz=UTC)
+
+
 def _parse_rfc3339(value: str | None) -> datetime | None:
     """Parse an RFC3339 timestamp string (e.g. "2024-10-02T15:01:23Z") to datetime.
 
@@ -1520,12 +1527,24 @@ class PlayStoreClient:
         self,
         package_name: str,
         max_results: int = 100,
+        start_time_millis: int | None = None,
+        end_time_millis: int | None = None,
+        include_subscriptions: bool = True,
+        include_partial_refunds: bool = False,
     ) -> list[VoidedPurchase]:
         """List voided purchases.
 
         Args:
             package_name: App package name.
             max_results: Maximum results to return.
+            start_time_millis: Only voids at or after this epoch-millisecond time. Google
+                rejects values older than 30 days; the error is surfaced, not clamped.
+            end_time_millis: Only voids at or before this epoch-millisecond time.
+            include_subscriptions: Also return subscription voids (``type=1``). When False
+                ``type`` is omitted and Google returns in-app product voids only. With
+                subscriptions included, key rows on ``order_id``: several rows can share a
+                ``purchase_token``.
+            include_partial_refunds: Also return quantity-based partial refunds.
 
         Returns:
             List of voided purchases.
@@ -1540,6 +1559,15 @@ class PlayStoreClient:
             token: str | None = None
             while len(voided) < max_results:
                 kwargs: dict[str, Any] = {"packageName": package_name, "maxResults": max_results}
+                if include_subscriptions:
+                    kwargs["type"] = 1
+                # startTime/endTime are int64 query parameters: send them as strings.
+                if start_time_millis is not None:
+                    kwargs["startTime"] = str(start_time_millis)
+                if end_time_millis is not None:
+                    kwargs["endTime"] = str(end_time_millis)
+                if include_partial_refunds:
+                    kwargs["includeQuantityBasedPartialRefund"] = True
                 if token:
                     kwargs["token"] = token
                 result = self._execute(service.purchases().voidedpurchases().list(**kwargs))
@@ -1550,11 +1578,9 @@ class PlayStoreClient:
                         order_id=purchase.get("orderId"),
                         voided_reason=purchase.get("voidedReason"),
                         voided_source=purchase.get("voidedSource"),
-                        voided_time=datetime.fromtimestamp(
-                            int(purchase.get("voidedTimeMillis")) / 1000, tz=UTC
-                        )
-                        if purchase.get("voidedTimeMillis")
-                        else None,
+                        voided_quantity=purchase.get("voidedQuantity"),
+                        purchase_time=_millis_to_datetime(purchase.get("purchaseTimeMillis")),
+                        voided_time=_millis_to_datetime(purchase.get("voidedTimeMillis")),
                     )
                     for purchase in result.get("voidedPurchases", [])
                 )
