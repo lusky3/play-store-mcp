@@ -50,7 +50,7 @@ dependencies = [
     # Same reason: transitive (urllib3 via requests, authlib via fastmcp), with
     # floors at the first releases without the known vulnerabilities.
     "urllib3>=2.8.0",
-    "authlib>=1.9.1",
+    "authlib>=1.9.6",
 ]
 
 [project.optional-dependencies]
