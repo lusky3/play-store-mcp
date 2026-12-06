@@ -56,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deprecated method fails CI.
 
 ### Planned
-- Consolidate and reduce the MCP tool surface (now 117 tools) by grouping
+- Consolidate and reduce the MCP tool surface (now 118 tools) by grouping
   related operations, to lower per-request tool-list overhead — with no planned
   loss of functionality.
 
