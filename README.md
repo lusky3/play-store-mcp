@@ -243,6 +243,7 @@ Add to `.kiro/settings/mcp.json`:
 | `deploy_app_multilang` | Deploy an APK/AAB with multi-language release notes |
 | `promote_release` | Promote a release from one track to another |
 | `get_releases` | Get release status for all tracks |
+| `list_track_releases` | List a track's releases with their review state |
 | `halt_release` | Halt a staged rollout |
 | `update_rollout` | Update rollout percentage for a staged release |
 | `get_app_details` | Get app metadata (title, description, etc.) |

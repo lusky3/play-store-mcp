@@ -68,6 +68,7 @@ from play_store_mcp.models import (
     SystemApkVariant,
     TesterInfo,
     TrackInfo,
+    TrackReleaseSummary,
     User,
     ValidationResult,
     VoidedPurchase,
@@ -850,6 +851,58 @@ class PlayStoreClient:
             raise PlayStoreClientError(f"Failed to fetch releases: {e.reason}") from e
         finally:
             self._delete_edit(package_name, edit_id)
+
+    def list_track_releases(self, package_name: str, track: str) -> list[TrackReleaseSummary]:
+        """List a track's releases with their review (lifecycle) state.
+
+        Wraps ``applications.tracks.releases.list``. Google returns at most 20
+        releases and omits obsolete ones. Unlike ``get_releases`` this needs no
+        edit and reports whether a release is in review, approved or rejected.
+
+        Args:
+            package_name: App package name.
+            track: Track name (e.g. ``production``). Must not contain ``/``.
+
+        Returns:
+            Release summaries; ``lifecycle_state`` is Google's
+            ``releaseLifecycleState`` without the ``RELEASE_LIFECYCLE_STATE_``
+            prefix (DRAFT, NOT_SENT_FOR_REVIEW, IN_REVIEW, APPROVED_NOT_PUBLISHED,
+            NOT_APPROVED, PUBLISHED).
+
+        Raises:
+            PlayStoreClientError: If ``track`` contains ``/`` (it would alter the
+                resource path) or the API call fails.
+        """
+        if "/" in track:
+            raise PlayStoreClientError(f"Invalid track name {track!r}: must not contain '/'")
+        self._logger.info("Listing track releases", package_name=package_name, track=track)
+        service = self._get_service()
+
+        try:
+            result = self._execute(
+                service.applications()
+                .tracks()
+                .releases()
+                .list(parent=f"applications/{package_name}/tracks/{track}")
+            )
+        except HttpError as e:
+            self._logger.exception("Failed to list track releases", error=str(e))
+            raise PlayStoreClientError(f"Failed to list track releases: {e.reason}") from e
+
+        prefix = "RELEASE_LIFECYCLE_STATE_"
+        return [
+            TrackReleaseSummary(
+                release_name=item.get("releaseName"),
+                track=item.get("track"),
+                lifecycle_state=(
+                    item["releaseLifecycleState"].removeprefix(prefix)
+                    if item.get("releaseLifecycleState")
+                    else None
+                ),
+                active_artifacts=item.get("activeArtifacts", []),
+            )
+            for item in result.get("releases", [])
+        ]
 
     @staticmethod
     def _build_release_body(

@@ -198,7 +198,7 @@ def _build_transforms() -> list[Any]:
     Default: the tool surface is wrapped in the experimental CodeMode transform
     (search/get_schema/execute meta-tools + sandboxed execution), which cuts
     per-request tool-list overhead. Set CODE_MODE=0 to opt out and expose the
-    classic 117-tool surface instead.
+    classic 118-tool surface instead.
     """
     if not _code_mode_enabled():
         return []
@@ -367,6 +367,27 @@ def get_releases(package_name: str) -> list[dict[str, Any]]:
 
     tracks = client.get_releases(package_name)
     return [track.model_dump() for track in tracks]
+
+
+@mcp.tool()
+def list_track_releases(package_name: str, track: str) -> list[dict[str, Any]]:
+    """List a track's releases with their review state.
+
+    Shows whether a release is DRAFT, NOT_SENT_FOR_REVIEW, IN_REVIEW,
+    APPROVED_NOT_PUBLISHED, NOT_APPROVED or PUBLISHED. Google returns at most 20
+    releases and omits obsolete ones. Read-only; needs no edit.
+
+    Args:
+        package_name: App package name
+        track: Track name (e.g. production, beta, internal)
+
+    Returns:
+        List of release summaries with name, track, lifecycle state and active artifacts
+    """
+    client = get_client_from_context()
+
+    releases = client.list_track_releases(package_name, track)
+    return [release.model_dump() for release in releases]
 
 
 @mcp.tool()

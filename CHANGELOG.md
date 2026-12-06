@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `list_track_releases` tool: lists a track's releases with their review state
+  (`DRAFT`, `NOT_SENT_FOR_REVIEW`, `IN_REVIEW`, `APPROVED_NOT_PUBLISHED`,
+  `NOT_APPROVED`, `PUBLISHED`) via `applications.tracks.releases.list`. Read-only,
+  needs no edit; Google returns at most 20 releases and omits obsolete ones.
+
 ### Changed
 - **Breaking:** committing an edit now passes
   `changesInReviewBehavior=ERROR_IF_IN_REVIEW`, so a write that would cancel a

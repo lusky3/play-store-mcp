@@ -123,6 +123,23 @@ get_releases("com.example.myapp")
 
 ---
 
+## list_track_releases
+
+List a track's releases with their review state. Read-only and needs no edit, unlike `get_releases`. Google returns at most 20 releases and omits obsolete ones.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `package_name` | string | Yes | App package name |
+| `track` | string | Yes | Track name (e.g. `production`); must not contain `/` |
+
+Returns a list of release summaries: `release_name`, `track`, `lifecycle_state` and `active_artifacts`. `lifecycle_state` is one of `DRAFT`, `NOT_SENT_FOR_REVIEW`, `IN_REVIEW`, `APPROVED_NOT_PUBLISHED`, `NOT_APPROVED` or `PUBLISHED`.
+
+```python
+list_track_releases("com.example.myapp", "production")
+```
+
+---
+
 ## halt_release
 
 Halt a staged rollout. Stops the release so users stop receiving updates.
