@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+- Consolidate and reduce the MCP tool surface (now 117 tools) by grouping
+  related operations, to lower per-request tool-list overhead — with no planned
+  loss of functionality.
+
+## [0.7.1] - 2026-12-06
+
+Security-only patch release.
+
 ### Security
 - Upgraded `authlib` 1.9.1 → 1.9.11 (1.9.1, shipped in 0.7.0, has 4 newly
   reported vulnerabilities; 1.9.6 is the first clean release), `dnspython` 2.9.0
@@ -24,11 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Dependencies
 - `uv.lock` is now written in lock format revision 5, which the pinned `uv`
   0.13.6 (and Dependabot) produce whenever the lockfile changes.
-
-### Planned
-- Consolidate and reduce the MCP tool surface (now 117 tools) by grouping
-  related operations, to lower per-request tool-list overhead — with no planned
-  loss of functionality.
+- CI and release tooling: GitHub Actions bumped (including `codeql-action`
+  v4.39.3 and `pypa/gh-action-pypi-publish` 1.14.3) and the `python:3.15-alpine`
+  base image digest refreshed.
 
 ## [0.7.0] - 2026-10-29
 
@@ -360,7 +367,8 @@ Security hardening, dependency upgrades, and CI improvements.
 
 See the [GitHub Releases](https://github.com/lusky3/play-store-mcp/releases) page.
 
-[Unreleased]: https://github.com/lusky3/play-store-mcp/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/lusky3/play-store-mcp/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/lusky3/play-store-mcp/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/lusky3/play-store-mcp/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/lusky3/play-store-mcp/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/lusky3/play-store-mcp/compare/v0.5.1...v0.6.0
