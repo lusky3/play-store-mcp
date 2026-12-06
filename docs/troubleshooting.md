@@ -62,6 +62,21 @@ File not found: /path/to/app.aab
 !!! success "Fix"
     Provide the absolute path to the APK or AAB file. Relative paths may not resolve correctly in the MCP server context.
 
+### "CHANGES_ALREADY_IN_REVIEW"
+
+```
+Deployment failed: ... [CHANGES_ALREADY_IN_REVIEW]
+```
+
+A release for the app is already in review, and the commit (HTTP 400,
+`FAILED_PRECONDITION`) was refused instead of cancelling that release.
+
+!!! success "Fix"
+    The rejected commit does not invalidate the edit's changes elsewhere; retry
+    once the review finishes. To restore the old behavior (cancel the in-review
+    release and submit the new one), set `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel`.
+    See [Configuration](configuration.md).
+
 ### Rate Limiting (HTTP 429)
 
 The server automatically retries with exponential backoff on rate limit errors. If you're hitting limits frequently:

@@ -125,8 +125,59 @@ _REVOCATION_CONTEXTS: dict[str, dict[str, dict]] = {
 }
 
 
+# Env var selecting what ``edits.commit`` does when a release is already in
+# review. Google's own default cancels the in-review release and submits the new
+# one; this client refuses instead unless the operator opts back in.
+CHANGES_IN_REVIEW_ENV = "PLAY_STORE_MCP_CHANGES_IN_REVIEW"
+_CHANGES_IN_REVIEW_DEFAULT = "ERROR_IF_IN_REVIEW"
+_CHANGES_IN_REVIEW_BEHAVIORS = {
+    "error": "ERROR_IF_IN_REVIEW",
+    "cancel": "CANCEL_IN_REVIEW_AND_SUBMIT",
+}
+
+
+def changes_in_review_behavior() -> str:
+    """Resolve ``changesInReviewBehavior`` for ``edits.commit`` from the environment.
+
+    ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` is ``error`` (refuse to cancel a release
+    in review; the default) or ``cancel`` (Google's default: cancel it and submit
+    the new one). Case-insensitive; any other value falls back to the default with
+    a warning.
+    """
+    raw = os.environ.get(CHANGES_IN_REVIEW_ENV)
+    if raw is None:
+        return _CHANGES_IN_REVIEW_DEFAULT
+    behavior = _CHANGES_IN_REVIEW_BEHAVIORS.get(raw.strip().lower())
+    if behavior is None:
+        logger.warning(
+            "Unknown changes-in-review setting; using the default",
+            env=CHANGES_IN_REVIEW_ENV,
+            value=raw,
+            default=_CHANGES_IN_REVIEW_DEFAULT,
+        )
+        return _CHANGES_IN_REVIEW_DEFAULT
+    return behavior
+
+
 class PlayStoreClientError(Exception):
     """Base exception for Play Store client errors."""
+
+
+def _http_error_reason(error: HttpError) -> str:
+    """Google's message for an HttpError, plus any machine-readable reason codes.
+
+    ``HttpError.reason`` is only the error's ``message``; a code such as
+    ``CHANGES_ALREADY_IN_REVIEW`` lives in ``error.details[].reason`` (ErrorInfo)
+    and would otherwise be dropped from the caller-facing message.
+    """
+    reason = error.reason
+    details = error.error_details if isinstance(error.error_details, list) else []
+    codes = [
+        d["reason"]
+        for d in details
+        if isinstance(d, dict) and d.get("reason") and d["reason"] not in reason
+    ]
+    return f"{reason} [{', '.join(codes)}]" if codes else reason
 
 
 def _parse_timestamp(value: dict[str, Any] | None) -> datetime | None:
@@ -608,12 +659,22 @@ class PlayStoreClient:
     def _commit_edit(self, package_name: str, edit_id: str) -> None:
         """Commit an edit.
 
+        What happens when a release is already in review follows
+        ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` (see ``changes_in_review_behavior``):
+        by default the commit is rejected rather than cancelling that release.
+
         Args:
             package_name: App package name.
             edit_id: Edit ID to commit.
         """
         service = self._get_service()
-        self._execute(service.edits().commit(packageName=package_name, editId=edit_id))
+        self._execute(
+            service.edits().commit(
+                packageName=package_name,
+                editId=edit_id,
+                changesInReviewBehavior=changes_in_review_behavior(),
+            )
+        )
         self._logger.debug("Committed edit", package_name=package_name, edit_id=edit_id)
 
     def _delete_edit(self, package_name: str, edit_id: str) -> None:
@@ -671,7 +732,7 @@ class PlayStoreClient:
         Returns:
             result_cls(success=False, message=..., error=str(error), **extra_fields).
         """
-        reason = error.reason if isinstance(error, HttpError) else str(error)
+        reason = _http_error_reason(error) if isinstance(error, HttpError) else str(error)
         self._logger.exception(context, error=str(error))
         if edit_id is not None and package_name is not None:
             self._delete_edit(package_name, edit_id)

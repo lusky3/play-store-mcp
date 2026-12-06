@@ -345,6 +345,7 @@ Add to `.kiro/settings/mcp.json`:
 | `PLAY_STORE_MCP_READ_ONLY` | Disable all write operations (deploy, promote, rollout, reply, listing/tester updates) | No (default: off) |
 | `PLAY_STORE_MCP_DOWNLOAD_DIR` | Directory that APK/AAB downloads are confined to (path-traversal / arbitrary-write protection). Downloads are always confined; defaults to the working directory when unset | No (defaults to cwd); **recommended** for network/hosted deployments — the server warns if unset |
 | `CODE_MODE` | Set to `0` to opt out of the code-mode transform and use the classic tool list | No (default: on) |
+| `PLAY_STORE_MCP_CHANGES_IN_REVIEW` | What a commit does when a release is already in review: `error` refuses it, `cancel` cancels the in-review release and submits the new one (case-insensitive; other values fall back to `error` with a warning) | No (default: `error`) |
 | `PLAY_STORE_MCP_FAILURE_LOG` | Set to `1` to record failed tool calls to a JSON-lines file (see [Tool-Failure Log](#tool-failure-log)) | No (default: off) |
 | `PLAY_STORE_MCP_FAILURE_LOG_PATH` | Where the failure log is written | No (default: `$XDG_STATE_HOME/play-store-mcp/tool-failures.jsonl`) |
 
@@ -394,6 +395,10 @@ Verify the service account has been granted access in Play Console with the requ
 ### Error: "Package name not found"
 
 Ensure the app exists in Play Console and the service account has access to it.
+
+### Error: "CHANGES_ALREADY_IN_REVIEW"
+
+A release for the app is already in review, and the commit was refused rather than cancelling it. The rejected commit does not invalidate the edit's changes elsewhere; retry once the review finishes. To restore the old behavior (cancel the in-review release and submit the new one), set `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel`.
 
 ## 📄 License
 

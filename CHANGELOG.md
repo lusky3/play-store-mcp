@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** committing an edit now passes
+  `changesInReviewBehavior=ERROR_IF_IN_REVIEW`, so a write that would cancel a
+  release already in review is refused with `CHANGES_ALREADY_IN_REVIEW` instead
+  of silently cancelling it (Google's own default). This covers every
+  edit-based tool (deploy, promote, halt, rollout, listing, testers, uploads,
+  image deletes). Set `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel` to restore the
+  previous behavior. Failure messages now also carry Google's machine-readable
+  reason code.
+
 ### Dependencies
 - Bumped `google-api-python-client` 2.201.0 → 2.203.0, whose bundled Android
   Publisher definition (revision 20261117) adds the `subscriptionsv2` offer
