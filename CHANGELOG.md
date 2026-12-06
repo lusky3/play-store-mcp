@@ -16,6 +16,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   related operations, to lower per-request tool-list overhead — with no planned
   loss of functionality.
 
+## [0.7.1] - 2026-12-06
+
+Security-only patch release.
+
+### Security
+- Upgraded `authlib` 1.9.1 → 1.9.11 (1.9.1, shipped in 0.7.0, has 4 newly
+  reported vulnerabilities; 1.9.6 is the first clean release), `dnspython` 2.9.0
+  → 2.9.2, and `opentelemetry-api` 1.45.1 → 1.46.1, each of which has a newly
+  reported advisory.
+- The published package metadata now requires `urllib3>=2.8.0` and
+  `authlib>=1.9.6`, as it already did `pyjwt>=2.15.1`. 0.7.0's lockfile and
+  Docker image already had patched `urllib3`, but `pip install play-store-mcp`
+  could keep an older, vulnerable copy that was already installed.
+
+### Dependencies
+- `uv.lock` is now written in lock format revision 5, which the pinned `uv`
+  0.13.6 (and Dependabot) produce whenever the lockfile changes.
+- CI and release tooling: GitHub Actions bumped (including `codeql-action`
+  v4.39.3 and `pypa/gh-action-pypi-publish` 1.14.3) and the `python:3.15-alpine`
+  base image digest refreshed.
+
 ## [0.7.0] - 2026-10-29
 
 > **Breaking — code-mode is now enabled by default.** Clients that expect the
@@ -346,7 +367,11 @@ Security hardening, dependency upgrades, and CI improvements.
 
 See the [GitHub Releases](https://github.com/lusky3/play-store-mcp/releases) page.
 
-[Unreleased]: https://github.com/lusky3/play-store-mcp/compare/v0.5.0...HEAD
-[0.5.0]: https://github.com/lusky3/play-store-mcp/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/lusky3/play-store-mcp/compare/v0.3.0...v0.4.0
+[Unreleased]: https://github.com/lusky3/play-store-mcp/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/lusky3/play-store-mcp/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/lusky3/play-store-mcp/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/lusky3/play-store-mcp/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/lusky3/play-store-mcp/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/lusky3/play-store-mcp/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/lusky3/play-store-mcp/compare/v0.3.0...v0.5.0
 [0.3.0]: https://github.com/lusky3/play-store-mcp/compare/v0.2.0...v0.3.0
