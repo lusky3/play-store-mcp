@@ -19,13 +19,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Breaking:** committing an edit now passes
-  `changesInReviewBehavior=ERROR_IF_IN_REVIEW`, so a write that would cancel a
-  release already in review is refused with `CHANGES_ALREADY_IN_REVIEW` instead
-  of silently cancelling it (Google's own default). This covers every
-  edit-based tool (deploy, promote, halt, rollout, listing, testers, uploads,
-  image deletes). Set `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel` to restore the
-  previous behavior. Failure messages now also carry Google's machine-readable
-  reason code.
+  `changesInReviewBehavior=ERROR_IF_IN_REVIEW`. Google's enum text is "If there
+  are changes in review, then this will return an error", so any change in
+  review for the app now blocks every edit-based commit, including ones
+  unrelated to that release: `halt_release` and `update_rollout` (even on a
+  different track), deploy, promote, listing, testers, uploads and image
+  deletes. The commit is refused with `CHANGES_ALREADY_IN_REVIEW` instead of
+  silently cancelling the release in review (Google's own default). The setting
+  is server-wide: it is read from the `PLAY_STORE_MCP_CHANGES_IN_REVIEW`
+  environment variable (changing it needs a restart), it cannot be set per
+  call, and on a hosted server only the operator can change it. Set
+  `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel` to restore the previous behavior.
+- Failure messages now also carry Google's machine-readable reason code (for
+  example `[CHANGES_ALREADY_IN_REVIEW]`), including for the upload tools.
+- **Behavior change:** `list_voided_purchases` now includes subscription voids
+  by default, so it returns more rows than before and several rows can share a
+  `purchase_token`. Key on `order_id`, not `purchase_token`, when de-duplicating
+  or joining. Set `include_subscriptions=false` to restore the previous
+  in-app-products-only result.
 
 ### Fixed
 - The `validate_package_name`, `validate_track` and `validate_listing_text` tools
@@ -40,15 +51,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `subscription_state`. `order_id` reads the line item's
   `latestSuccessfulOrderId`, falling back to the deprecated top-level
   `latestOrderId` that Google shuts down on 2027-08-31.
-- `list_voided_purchases` now includes subscription voids by default (it sent
-  no `type`, so Google returned in-app product voids only). New parameters
+- `list_voided_purchases` sent no `type`, so Google returned in-app product
+  voids only; subscription voids are now included by default (see the
+  behavior change under Changed). New parameters
   `include_subscriptions`, `start_time_millis`, `end_time_millis` and
   `include_partial_refunds` expose the API's filters, and results gain
-  `voided_quantity` and `purchase_time`. Key rows on `order_id`: subscription
-  voids can share a `purchase_token`. Google rejects `start_time_millis` older
+  `voided_quantity` and `purchase_time`. Google rejects `start_time_millis` older
   than 30 days.
 
 ### Dependencies
+- Raised the minimum supported `google-api-python-client` from 2.180.0 to
+  2.203.0: older releases bundle API definitions without `changesInReviewBehavior`
+  on `edits.commit` and without `applications.tracks.releases`, so every
+  edit-based write would fail with `TypeError: Got an unexpected keyword
+  argument` and `list_track_releases` with an `AttributeError`.
 - Bumped `google-api-python-client` 2.201.0 → 2.203.0, whose bundled Android
   Publisher definition (revision 20261117) adds the `subscriptionsv2` offer
   targeting and plan transition methods. A new test checks every API call in

@@ -68,14 +68,20 @@ File not found: /path/to/app.aab
 Deployment failed: ... [CHANGES_ALREADY_IN_REVIEW]
 ```
 
-A release for the app is already in review, and the commit (HTTP 400,
-`FAILED_PRECONDITION`) was refused instead of cancelling that release.
+The app has a change in review, and the commit (HTTP 400,
+`FAILED_PRECONDITION`) was refused. Any change in review blocks every
+edit-based commit for the app, not only a write that would cancel that release:
+`halt_release` and `update_rollout` are refused too, even on another track, as
+are deploy, promote, listing, testers, uploads and image deletes.
 
 !!! success "Fix"
-    The rejected commit does not invalidate the edit's changes elsewhere; retry
-    once the review finishes. To restore the old behavior (cancel the in-review
-    release and submit the new one), set `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel`.
-    See [Configuration](configuration.md).
+    This client deletes the edit when a commit fails, so nothing is half-applied:
+    re-run the tool once the review finishes. To restore the old behavior (cancel
+    the in-review release and submit the new one), set
+    `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel`. The setting is server-wide: it is an
+    environment variable read at startup (restart the server after changing it),
+    it cannot be set per call, and on a hosted server only the operator can
+    change it. See [Configuration](configuration.md).
 
 ### Rate Limiting (HTTP 429)
 
