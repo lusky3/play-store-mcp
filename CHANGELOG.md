@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Dependencies
+- Bumped `google-api-python-client` 2.201.0 → 2.203.0, whose bundled Android
+  Publisher definition (revision 20261117) adds the `subscriptionsv2` offer
+  targeting and plan transition methods. A new test checks every API call in
+  `client.py` against that bundled definition, so a call to a missing or
+  deprecated method fails CI.
+
 ### Planned
 - Consolidate and reduce the MCP tool surface (now 117 tools) by grouping
   related operations, to lower per-request tool-list overhead — with no planned
