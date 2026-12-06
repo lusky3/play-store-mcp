@@ -12,11 +12,15 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=lusky3_play-store-mcp&metric=ncloc)](https://sonarcloud.io/summary/new_code?id=lusky3_play-store-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![play-store-mcp MCP server](https://glama.ai/mcp/servers/lusky3/play-store-mcp/badges/score.svg)](https://glama.ai/mcp/servers/lusky3/play-store-mcp)
+[![play-store-mcp MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/lusky3/play-store-mcp/badges/score.svg)](https://glama.ai/mcp/servers/lusky3/play-store-mcp)
 
 An MCP (Model Context Protocol) server that connects to the Google Play Developer API. Deploy apps, manage releases, respond to reviews, and monitor app health — all through your AI assistant.
 
 📖 **[Full Documentation](https://lusky3.github.io/play-store-mcp)**
+
+🌍 **Hosted server:** `https://play.run.mcp-use.com/mcp`
+
+> **Note:** The hosted server runs on a free hosting plan, so availability is not guaranteed and occasional outages may occur. For production use, run your own instance with [Docker or `uvx`](#-quick-start).
 
 ## ✨ Features
 
