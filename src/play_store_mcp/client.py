@@ -167,15 +167,22 @@ def _http_error_reason(error: HttpError) -> str:
     """Google's message for an HttpError, plus any machine-readable reason codes.
 
     ``HttpError.reason`` is only the error's ``message``; a code such as
-    ``CHANGES_ALREADY_IN_REVIEW`` lives in ``error.details[].reason`` (ErrorInfo)
-    and would otherwise be dropped from the caller-facing message.
+    ``CHANGES_ALREADY_IN_REVIEW`` lives in ``error.details[].reason`` (a
+    ``google.rpc.ErrorInfo`` entry) and would otherwise be dropped from the
+    caller-facing message. Only ErrorInfo entries are used, so the legacy
+    ``error.errors[].reason`` codes (``forbidden``, ``notFound``) leave the
+    message unchanged.
     """
     reason = error.reason
     details = error.error_details if isinstance(error.error_details, list) else []
     codes = [
         d["reason"]
         for d in details
-        if isinstance(d, dict) and d.get("reason") and d["reason"] not in reason
+        if isinstance(d, dict)
+        and str(d.get("@type", "")).endswith("ErrorInfo")
+        and isinstance(d.get("reason"), str)
+        and d["reason"]
+        and d["reason"] not in reason
     ]
     return f"{reason} [{', '.join(codes)}]" if codes else reason
 

@@ -56,6 +56,9 @@ def _in_review_error() -> HttpError:
     return HttpError(resp, json.dumps(body).encode())
 
 
+_ERROR_INFO = "type.googleapis.com/google.rpc.ErrorInfo"
+
+
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
@@ -63,15 +66,69 @@ def _in_review_error() -> HttpError:
         ({"error": {"message": "plain"}}, "plain"),
         # Details that are not a list of ErrorInfo dicts are ignored.
         ({"error": {"message": "plain", "details": "text"}}, "plain"),
-        ({"error": {"message": "plain", "details": ["x", {"reason": ""}]}}, "plain"),
+        (
+            {"error": {"message": "plain", "details": ["x", {"@type": _ERROR_INFO, "reason": ""}]}},
+            "plain",
+        ),
+        # A non-string reason must not raise (this runs inside an error handler).
+        (
+            {"error": {"message": "plain", "details": [{"@type": _ERROR_INFO, "reason": 5}]}},
+            "plain",
+        ),
+        # A detail that is not an ErrorInfo (no/other @type) is ignored.
+        (
+            {"error": {"message": "plain", "details": [{"reason": "A"}]}},
+            "plain",
+        ),
+        (
+            {
+                "error": {
+                    "message": "plain",
+                    "details": [{"@type": "type.googleapis.com/google.rpc.Help", "reason": "A"}],
+                }
+            },
+            "plain",
+        ),
+        # Legacy error.errors[] codes (permission / not-found / rate limit) leave
+        # the message unchanged.
+        (
+            {
+                "error": {
+                    "code": 403,
+                    "message": "The caller does not have permission",
+                    "errors": [
+                        {
+                            "message": "The caller does not have permission",
+                            "domain": "global",
+                            "reason": "forbidden",
+                        }
+                    ],
+                    "status": "PERMISSION_DENIED",
+                }
+            },
+            "The caller does not have permission",
+        ),
         # A code already named in the message is not repeated.
         (
-            {"error": {"message": "got CODE_A", "details": [{"reason": "CODE_A"}]}},
+            {
+                "error": {
+                    "message": "got CODE_A",
+                    "details": [{"@type": _ERROR_INFO, "reason": "CODE_A"}],
+                }
+            },
             "got CODE_A",
         ),
-        # Distinct codes are appended.
+        # Distinct ErrorInfo codes are appended.
         (
-            {"error": {"message": "m", "details": [{"reason": "A"}, {"reason": "B"}]}},
+            {
+                "error": {
+                    "message": "m",
+                    "details": [
+                        {"@type": _ERROR_INFO, "reason": "A"},
+                        {"@type": _ERROR_INFO, "reason": "B"},
+                    ],
+                }
+            },
             "m [A, B]",
         ),
     ],
