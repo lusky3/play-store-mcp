@@ -2,6 +2,11 @@
 
 An MCP (Model Context Protocol) server that connects to the Google Play Developer API. Deploy apps, manage releases, respond to reviews, and monitor app health — all through your AI assistant.
 
+**Hosted server:** `https://play.run.mcp-use.com/mcp`
+
+!!! note
+    The hosted server runs on a free hosting plan, so availability is not guaranteed and occasional outages may occur. For production use, run your own instance with `uvx` or Docker (see [Getting Started](getting-started.md)).
+
 ## Features
 
 - 🚀 **App Deployment** — Deploy APK/AAB files to any track with staged rollouts
