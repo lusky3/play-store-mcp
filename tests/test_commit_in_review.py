@@ -18,6 +18,7 @@ import play_store_mcp.client as client_module
 from play_store_mcp.client import (
     CHANGES_IN_REVIEW_ENV,
     PlayStoreClient,
+    PlayStoreClientError,
     changes_in_review_behavior,
 )
 
@@ -229,3 +230,77 @@ def test_commit_rejected_for_review_reports_google_reason(
     assert "CHANGES_ALREADY_IN_REVIEW" in result.message
     # The rejected commit leaves the edit to be cleaned up, not committed.
     edits.delete.assert_called_once()
+
+
+def _forbidden_error() -> HttpError:
+    """An ordinary 403 with no ErrorInfo detail."""
+    body = {"error": {"code": 403, "message": "The caller does not have permission"}}
+    resp = MagicMock()
+    resp.status = 403
+    return HttpError(resp, json.dumps(body).encode())
+
+
+_UPLOADS: list[tuple[str, tuple[Any, ...], str]] = [
+    ("upload_apk", ("com.example.app", "/data/app.apk"), "Failed to upload APK: "),
+    ("upload_bundle", ("com.example.app", "/data/app.aab"), "Failed to upload bundle: "),
+    (
+        "upload_deobfuscation_file",
+        ("com.example.app", 7, "/data/mapping.txt"),
+        "Failed to upload deobfuscation file: ",
+    ),
+    (
+        "upload_expansion_file",
+        ("com.example.app", 7, "/data/main.obb"),
+        "Failed to upload expansion file: ",
+    ),
+    (
+        "upload_image",
+        ("com.example.app", "en-US", "icon", "/data/icon.png"),
+        "Failed to upload image: ",
+    ),
+]
+
+
+@pytest.mark.parametrize(("method", "args", "prefix"), _UPLOADS)
+def test_upload_commit_rejected_for_review_reports_google_reason(
+    client: PlayStoreClient,
+    _mock_service: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    args: tuple[Any, ...],
+    prefix: str,
+) -> None:
+    monkeypatch.delenv(CHANGES_IN_REVIEW_ENV, raising=False)
+    monkeypatch.setattr(client_module, "MediaFileUpload", MagicMock())
+    edits = _mock_service.edits.return_value
+    edits.insert.return_value.execute.return_value = {"id": "edit-123"}
+    edits.commit.return_value.execute.side_effect = _in_review_error()
+
+    with pytest.raises(PlayStoreClientError) as excinfo:
+        getattr(client, method)(*args)
+
+    assert str(excinfo.value) == (
+        f"{prefix}Changes cannot be committed while a release is in review. "
+        "[CHANGES_ALREADY_IN_REVIEW]"
+    )
+    edits.delete.assert_called_once()
+
+
+@pytest.mark.parametrize(("method", "args", "prefix"), _UPLOADS)
+def test_upload_ordinary_http_error_message_is_unchanged(
+    client: PlayStoreClient,
+    _mock_service: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    args: tuple[Any, ...],
+    prefix: str,
+) -> None:
+    monkeypatch.setattr(client_module, "MediaFileUpload", MagicMock())
+    edits = _mock_service.edits.return_value
+    edits.insert.return_value.execute.return_value = {"id": "edit-123"}
+    edits.commit.return_value.execute.side_effect = _forbidden_error()
+
+    with pytest.raises(PlayStoreClientError) as excinfo:
+        getattr(client, method)(*args)
+
+    assert str(excinfo.value) == f"{prefix}The caller does not have permission"

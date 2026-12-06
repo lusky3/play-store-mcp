@@ -144,9 +144,10 @@ _CHANGES_IN_REVIEW_BEHAVIORS = {
 def changes_in_review_behavior() -> str:
     """Resolve ``changesInReviewBehavior`` for ``edits.commit`` from the environment.
 
-    ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` is ``error`` (refuse to cancel a release
-    in review; the default) or ``cancel`` (Google's default: cancel it and submit
-    the new one). Case-insensitive; any other value falls back to the default with
+    ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` is ``error`` (the default: any change in
+    review for the app makes every edit-based commit fail) or ``cancel`` (Google's
+    default: cancel the in-review release and submit the new one). Process-wide,
+    not per call. Case-insensitive; any other value falls back to the default with
     a warning.
     """
     raw = os.environ.get(CHANGES_IN_REVIEW_ENV)
@@ -709,9 +710,10 @@ class PlayStoreClient:
     def _commit_edit(self, package_name: str, edit_id: str) -> None:
         """Commit an edit.
 
-        What happens when a release is already in review follows
+        What happens when the app has a change in review follows
         ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` (see ``changes_in_review_behavior``):
-        by default the commit is rejected rather than cancelling that release.
+        by default the commit is rejected, whatever the edit changes, rather than
+        cancelling that release.
 
         Args:
             package_name: App package name.
@@ -4748,7 +4750,7 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload APK", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload APK: {e.reason}") from e
+            raise PlayStoreClientError(f"Failed to upload APK: {_http_error_reason(e)}") from e
         except Exception as e:
             self._logger.exception("Failed to upload APK", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -4789,7 +4791,7 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload bundle", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload bundle: {e.reason}") from e
+            raise PlayStoreClientError(f"Failed to upload bundle: {_http_error_reason(e)}") from e
         except Exception as e:
             self._logger.exception("Failed to upload bundle", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -4845,7 +4847,9 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload deobfuscation file", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload deobfuscation file: {e.reason}") from e
+            raise PlayStoreClientError(
+                f"Failed to upload deobfuscation file: {_http_error_reason(e)}"
+            ) from e
         except Exception as e:
             self._logger.exception("Failed to upload deobfuscation file", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -4902,7 +4906,9 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload expansion file", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload expansion file: {e.reason}") from e
+            raise PlayStoreClientError(
+                f"Failed to upload expansion file: {_http_error_reason(e)}"
+            ) from e
         except Exception as e:
             self._logger.exception("Failed to upload expansion file", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -5024,7 +5030,7 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload image", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload image: {e.reason}") from e
+            raise PlayStoreClientError(f"Failed to upload image: {_http_error_reason(e)}") from e
         except Exception as e:
             self._logger.exception("Failed to upload image", error=str(e))
             self._delete_edit(package_name, edit_id)
