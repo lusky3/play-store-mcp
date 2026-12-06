@@ -18,7 +18,9 @@ An MCP (Model Context Protocol) server that connects to the Google Play Develope
 
 📖 **[Full Documentation](https://lusky3.github.io/play-store-mcp)**
 
-🌍 **Hosted server:** `https://play.run.mcp-use.com/mcp` — it runs on a free plan, so it is subject to outages, etc.
+🌍 **Hosted server:** `https://play.run.mcp-use.com/mcp`
+
+> **Note:** The hosted server runs on a free hosting plan, so availability is not guaranteed and occasional outages may occur. For production use, run your own instance with [Docker or `uvx`](#-quick-start).
 
 ## ✨ Features
 
