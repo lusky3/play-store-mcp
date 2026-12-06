@@ -222,6 +222,28 @@ def _parse_rfc3339(value: str | None) -> datetime | None:
         return None
 
 
+def _latest_order_id(
+    result: dict[str, Any],
+    line_items: list[dict[str, Any]],
+    subscription_id: str,
+) -> str | None:
+    """Pick the latest order id of a subscriptions v2 purchase.
+
+    Prefers the matching line item's ``latestSuccessfulOrderId``. The top-level
+    ``latestOrderId`` is deprecated (Google shuts it down 2027-08-31) but is
+    still the fallback until then.
+    """
+    line_order_id = next(
+        (
+            item.get("latestSuccessfulOrderId")
+            for item in line_items
+            if item.get("productId") == subscription_id and item.get("latestSuccessfulOrderId")
+        ),
+        None,
+    )
+    return line_order_id or result.get("latestOrderId")
+
+
 def _parse_review(review_data: dict[str, Any]) -> Review | None:
     """Parse a Reviews API resource into a Review, or None if it has no user comment."""
     user_comment = None
@@ -1513,7 +1535,9 @@ class PlayStoreClient:
                 package_name=package_name,
                 subscription_id=subscription_id,
                 purchase_token=token,
-                order_id=result.get("latestOrderId"),
+                order_id=_latest_order_id(result, line_items, subscription_id),
+                etag=result.get("etag"),
+                subscription_state=result.get("subscriptionState"),
                 auto_renewing=auto_renewing,
                 start_time=_parse_rfc3339(result.get("startTime")),
                 expiry_time=_parse_rfc3339(expiry_raw),

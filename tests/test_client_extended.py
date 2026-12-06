@@ -685,6 +685,72 @@ class TestSubscriptionsExtended:
 
         assert result.auto_renewing is False
 
+    def test_order_id_prefers_line_item_latest_successful_order_id(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """The matching line item's latestSuccessfulOrderId wins over the deprecated field."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "latestOrderId": "deprecated-order",
+            "lineItems": [
+                {"productId": "other", "latestSuccessfulOrderId": "other-order"},
+                {"productId": "premium", "latestSuccessfulOrderId": "line-order"},
+            ],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.order_id == "line-order"
+
+    def test_order_id_falls_back_to_top_level_latest_order_id(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Without a line-item order id, the top-level latestOrderId is used."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "latestOrderId": "top-order",
+            "lineItems": [{"productId": "premium"}],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.order_id == "top-order"
+
+    def test_order_id_none_when_neither_present_and_no_matching_line_item(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """No order id is reported, but the etag is still returned."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "etag": "e1",
+            "lineItems": [{"productId": "other", "latestSuccessfulOrderId": "other-order"}],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.order_id is None
+        assert result.etag == "e1"
+
+    def test_status_returns_etag_and_state(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """The etag (needed by defer_subscription_purchase) and state are exposed."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "etag": "e1",
+            "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+            "lineItems": [{"productId": "premium"}],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.etag == "e1"
+        assert result.subscription_state == "SUBSCRIPTION_STATE_ACTIVE"
+
     def test_get_subscription_purchase_http_error(
         self,
         client: PlayStoreClient,

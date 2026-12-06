@@ -37,7 +37,9 @@ Check the status of a specific subscription purchase.
 | `subscription_id` | string | Yes | Subscription product ID |
 | `purchase_token` | string | Yes | Purchase token from the client app |
 
-Returns: `order_id`, `start_time`, `expiry_time`, `auto_renewing`, `cancel_reason`, `payment_state`, `price_currency`, `price_amount_micros`
+Returns: `order_id`, `etag`, `subscription_state`, `start_time`, `expiry_time`, `auto_renewing`, `cancel_reason`, `payment_state`, `price_currency`, `price_amount_micros`
+
+`etag` is the value [`defer_subscription_purchase`](#defer_subscription_purchase) requires. `subscription_state` is Google's state, for example `SUBSCRIPTION_STATE_ACTIVE`. `order_id` is the matching line item's `latestSuccessfulOrderId`, falling back to the deprecated top-level `latestOrderId` (Google shuts it down 2027-08-31). `cancel_reason`, `payment_state` and the `price_*` fields come from the legacy v1 model and are not populated by the v2 API.
 
 ```python
 get_subscription_status(
@@ -1145,7 +1147,7 @@ Defer a subscription's next renewal. **Write.**
 | `package_name` | string | Yes | App package name |
 | `purchase_token` | string | Yes | Purchase token |
 | `defer_duration` | string | Yes | Duration, e.g. `604800s` (7 days) |
-| `etag` | string | Yes | Current etag of the subscription purchase |
+| `etag` | string | Yes | Current etag of the subscription purchase, from `get_subscription_status` |
 
 ### revoke_subscription_purchase
 

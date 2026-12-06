@@ -111,6 +111,12 @@ class SubscriptionPurchase(BaseModel):
     subscription_id: str = Field(..., description="Subscription product ID")
     purchase_token: str = Field(..., description=_DESC_PURCHASE_TOKEN)
     order_id: str | None = Field(None, description=_DESC_ORDER_ID)
+    etag: str | None = Field(
+        None, description="Current etag; pass it to defer_subscription_purchase"
+    )
+    subscription_state: str | None = Field(
+        None, description="Subscription state, e.g. SUBSCRIPTION_STATE_ACTIVE"
+    )
     start_time: datetime | None = Field(None, description="Subscription start time")
     expiry_time: datetime | None = Field(None, description="Subscription expiry time")
     auto_renewing: bool = Field(False, description="Whether auto-renewing")

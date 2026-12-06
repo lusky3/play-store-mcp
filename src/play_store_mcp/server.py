@@ -605,7 +605,9 @@ def get_subscription_status(
         purchase_token: The purchase token from the client app
 
     Returns:
-        Subscription purchase status including expiry and renewal info
+        Subscription purchase status including expiry and renewal info, the
+        subscription state, the latest order id, and the etag that
+        defer_subscription_purchase requires
     """
     client = get_client_from_context()
 
@@ -816,7 +818,8 @@ def defer_subscription_purchase(
         package_name: App package name
         purchase_token: The purchase token from the client app
         defer_duration: Duration to defer, e.g. "604800s" for 7 days
-        etag: Current etag of the subscription purchase
+        etag: Current etag of the subscription purchase; get it from the
+            etag field returned by get_subscription_status
 
     Returns:
         Result with success status and new expiry details

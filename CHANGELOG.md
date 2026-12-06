@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reason code.
 
 ### Fixed
+- `get_subscription_status` now returns the purchase `etag` (which
+  `defer_subscription_purchase` requires but nothing exposed) and the
+  `subscription_state`. `order_id` reads the line item's
+  `latestSuccessfulOrderId`, falling back to the deprecated top-level
+  `latestOrderId` that Google shuts down on 2027-08-31.
 - `list_voided_purchases` now includes subscription voids by default (it sent
   no `type`, so Google returned in-app product voids only). New parameters
   `include_subscriptions`, `start_time_millis`, `end_time_millis` and
