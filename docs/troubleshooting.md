@@ -77,6 +77,22 @@ Transient Google API errors. The server retries automatically. If persistent:
 - Check [Google Cloud Status](https://status.cloud.google.com/) for outages
 - Try again after a few minutes
 
+### Connection Errors After an Idle Period
+
+A long-running server can find that Google closed an idle keep-alive connection
+(`Broken pipe`, `Connection reset`, `SSL: UNEXPECTED_EOF`). Reads and idempotent
+writes retry automatically on a fresh connection. A non-idempotent write such as
+`upload_bundle` or `refund_order` is **not** retried, because it may already have
+been applied, so check the result (for example with a `list_*` or `get_*` call)
+before you repeat it. See [Retry Behavior](configuration.md#retry-behavior).
+
+### A Tool Call Looks Successful but Did Nothing
+
+MCP clients log that a tool call *completed*, not what it returned, so a tool that
+answers `{"error": ...}` looks like a success in the client log. Turn on the
+[tool-failure log](configuration.md#tool-failure-log) to see why each failed call
+failed.
+
 ---
 
 ## Additional Tools

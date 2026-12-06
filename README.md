@@ -163,6 +163,18 @@ export CODE_MODE=0
 
 Under code mode one `execute` call can invoke up to 50 tool calls (including mutations) behind a single approval. Read-only enforcement still applies inside the sandbox, so pair it with `--read-only` / `PLAY_STORE_MCP_READ_ONLY=1` unless you need writes.
 
+### Tool-Failure Log
+
+MCP clients log that a tool call *completed*, not what it returned, so a tool that answers `{"error": ...}` looks like a success in the client's log. To record why calls fail, enable the failure log (off by default on every transport):
+
+```bash
+export PLAY_STORE_MCP_FAILURE_LOG=1
+# optional; default $XDG_STATE_HOME/play-store-mcp/tool-failures.jsonl
+export PLAY_STORE_MCP_FAILURE_LOG_PATH=/path/to/tool-failures.jsonl
+```
+
+Secret-named arguments (tokens, credentials, passwords) are redacted, the file is created with mode `0600`, and it rotates at 5MB. See the [configuration docs](https://lusky3.github.io/play-store-mcp/configuration/#tool-failure-log) for the record format.
+
 ## 🔧 MCP Client Configuration
 
 ### Claude Desktop
@@ -329,6 +341,8 @@ Add to `.kiro/settings/mcp.json`:
 | `PLAY_STORE_MCP_READ_ONLY` | Disable all write operations (deploy, promote, rollout, reply, listing/tester updates) | No (default: off) |
 | `PLAY_STORE_MCP_DOWNLOAD_DIR` | Directory that APK/AAB downloads are confined to (path-traversal / arbitrary-write protection). Downloads are always confined; defaults to the working directory when unset | No (defaults to cwd); **recommended** for network/hosted deployments — the server warns if unset |
 | `CODE_MODE` | Set to `0` to opt out of the code-mode transform and use the classic tool list | No (default: on) |
+| `PLAY_STORE_MCP_FAILURE_LOG` | Set to `1` to record failed tool calls to a JSON-lines file (see [Tool-Failure Log](#tool-failure-log)) | No (default: off) |
+| `PLAY_STORE_MCP_FAILURE_LOG_PATH` | Where the failure log is written | No (default: `$XDG_STATE_HOME/play-store-mcp/tool-failures.jsonl`) |
 
 ## 🧪 Development
 

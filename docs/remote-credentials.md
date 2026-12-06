@@ -141,6 +141,12 @@ else:
 6. **Use a strong token and rate-limit**: Generate a high-entropy token (e.g.
    `openssl rand -hex 32`) and throttle repeated invalid `Authorization` attempts at the
    reverse proxy (e.g. nginx `limit_req`), since the endpoint itself does not rate-limit.
+   The server logs a startup warning if `PLAY_STORE_MCP_ADMIN_TOKEN` is shorter than 16
+   characters.
+7. **Only Google's token endpoint is accepted**: credentials, whether sent to
+   `/credentials` or in an `X-Google-Credentials` header, are rejected unless their
+   `token_uri` is absent or exactly `https://oauth2.googleapis.com/token`. This stops a
+   caller from pointing the server's OAuth token refresh at a URL they control.
 
 ### Example with Authentication
 

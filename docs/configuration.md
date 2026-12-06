@@ -261,7 +261,15 @@ tool names, and a failing `execute` is recorded too.
 
 The client automatically retries failed API calls with exponential backoff:
 
-- Retries on HTTP 429 (rate limit), 500, and 503 errors
+- Always retries HTTP 429 (rate limit) errors
+- Retries HTTP 500/503 errors and connection-level failures (a dropped keep-alive
+  socket, SSL EOF, timeout) only for idempotent requests (`GET`, `HEAD`,
+  `OPTIONS`, `PUT`, `DELETE`). A `POST` (create, upload, acknowledge, consume,
+  refund, revoke, defer, commit) is not retried on these, because the server may
+  already have applied it and a retry could duplicate the side effect. The one
+  exception is opening an edit, since a duplicate empty edit is harmless
+- After a connection-level failure the client discards its pooled connections, so the
+  next call opens a fresh one instead of reusing a dead socket
 - Maximum 3 retries per request
 - Backoff starts at 1 second, doubles each retry (max 32 seconds)
 - Random jitter is added to prevent thundering herd
