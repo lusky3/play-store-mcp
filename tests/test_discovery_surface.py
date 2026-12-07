@@ -20,6 +20,21 @@ CLIENT_SOURCE = Path(__file__).parent.parent / "src" / "play_store_mcp" / "clien
 CHAIN_PATTERN = re.compile(r"service\s*\.\s*(\w+)\(\)((?:\s*\.\s*\w+\(\))*)\s*\.\s*(\w+)\(")
 SEGMENT_PATTERN = re.compile(r"\.\s*(\w+)\(\)")
 
+# Request parameters client.py sends, per method: the chain guard checks method
+# names only, so a definition lacking one of these would otherwise still pass.
+SENT_PARAMETERS = {
+    "edits.commit": {"changesInReviewBehavior"},
+    "purchases.voidedpurchases.list": {
+        "type",
+        "startTime",
+        "endTime",
+        "includeQuantityBasedPartialRefund",
+        "maxResults",
+        "token",
+    },
+    "applications.tracks.releases.list": {"parent"},
+}
+
 
 def _load_discovery() -> dict:
     document = (
@@ -62,6 +77,20 @@ def test_every_client_call_chain_exists_in_bundled_discovery(
     assert chains, "No service call chains found in client.py; the pattern is stale"
     unknown = sorted(chains - bundled_methods.keys())
     assert not unknown, f"client.py calls methods absent from the bundled API: {unknown}"
+
+
+def test_bundled_methods_accept_the_parameters_the_client_sends(
+    bundled_methods: dict[str, dict],
+) -> None:
+    missing = {
+        method: lacking
+        for method, sent in SENT_PARAMETERS.items()
+        if (lacking := sorted(sent - bundled_methods.get(method, {}).get("parameters", {}).keys()))
+    }
+    assert not missing, f"Bundled API methods lack parameters: {missing}"
+
+    behaviors = bundled_methods["edits.commit"]["parameters"]["changesInReviewBehavior"]["enum"]
+    assert {"ERROR_IF_IN_REVIEW", "CANCEL_IN_REVIEW_AND_SUBMIT"} <= set(behaviors)
 
 
 def test_no_client_call_uses_a_deprecated_method(
