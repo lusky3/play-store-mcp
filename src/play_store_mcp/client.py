@@ -151,38 +151,46 @@ _REVOCATION_CONTEXTS: dict[str, dict[str, dict]] = {
 }
 
 
-# Env var selecting what ``edits.commit`` does when a release is already in
-# review. Google's own default cancels the in-review release and submits the new
-# one; this client refuses instead unless the operator opts back in.
+# Env var selecting what ``edits.commit`` does when the app has a change in
+# review. Unset, this client states Google's own default (cancel the change in
+# review and submit everything); ``error`` opts in to refusing the commit instead.
 CHANGES_IN_REVIEW_ENV = "PLAY_STORE_MCP_CHANGES_IN_REVIEW"
-_CHANGES_IN_REVIEW_DEFAULT = "ERROR_IF_IN_REVIEW"
+_CHANGES_IN_REVIEW_DEFAULT = "CANCEL_IN_REVIEW_AND_SUBMIT"
+_CHANGES_IN_REVIEW_REFUSE = "ERROR_IF_IN_REVIEW"
 _CHANGES_IN_REVIEW_BEHAVIORS = {
-    "error": _CHANGES_IN_REVIEW_DEFAULT,
-    "cancel": "CANCEL_IN_REVIEW_AND_SUBMIT",
+    "cancel": _CHANGES_IN_REVIEW_DEFAULT,
+    "error": _CHANGES_IN_REVIEW_REFUSE,
 }
 
 
 def changes_in_review_behavior() -> str:
     """Resolve ``changesInReviewBehavior`` for ``edits.commit`` from the environment.
 
-    ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` is ``error`` (the default: any change in
-    review for the app makes every edit-based commit fail) or ``cancel`` (Google's
-    default: cancel the in-review release and submit the new one). Process-wide,
-    not per call. Case-insensitive; any other value falls back to the default with
-    a warning.
+    ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` unset, empty or ``cancel`` gives
+    ``CANCEL_IN_REVIEW_AND_SUBMIT``, Google's own default: a commit cancels any
+    change already in review and submits everything. ``error`` opts in to the
+    safe mode, ``ERROR_IF_IN_REVIEW``: while any change for the app is in review,
+    every edit-based commit is refused. Case-insensitive, surrounding whitespace
+    ignored. Process-wide, not per call.
+
+    Any other value also gives ``ERROR_IF_IN_REVIEW``, with a warning each time
+    it is resolved. The only reason to set the variable is to opt in to the safe
+    mode, so a typo must fail to the non-destructive choice rather than silently
+    cancel a review.
     """
-    raw = os.environ.get(CHANGES_IN_REVIEW_ENV)
-    if raw is None:
+    raw = os.environ.get(CHANGES_IN_REVIEW_ENV, "")
+    value = raw.strip().lower()
+    if not value:
         return _CHANGES_IN_REVIEW_DEFAULT
-    behavior = _CHANGES_IN_REVIEW_BEHAVIORS.get(raw.strip().lower())
+    behavior = _CHANGES_IN_REVIEW_BEHAVIORS.get(value)
     if behavior is None:
         logger.warning(
-            "Unknown changes-in-review setting; using the default",
+            "Unrecognized changes-in-review setting; refusing commits while a change is in review",
             env=CHANGES_IN_REVIEW_ENV,
             value=raw,
-            default=_CHANGES_IN_REVIEW_DEFAULT,
+            using=_CHANGES_IN_REVIEW_REFUSE,
         )
-        return _CHANGES_IN_REVIEW_DEFAULT
+        return _CHANGES_IN_REVIEW_REFUSE
     return behavior
 
 
@@ -755,10 +763,11 @@ class PlayStoreClient:
     def _commit_edit(self, package_name: str, edit_id: str) -> None:
         """Commit an edit.
 
-        What happens when the app has a change in review follows
-        ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` (see ``changes_in_review_behavior``):
-        by default the commit is rejected, whatever the edit changes, rather than
-        cancelling that release.
+        ``changesInReviewBehavior`` is always sent explicitly and follows
+        ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` (see ``changes_in_review_behavior``).
+        By default the commit cancels any change the app has in review and
+        submits everything (Google's own default); with the variable set to
+        ``error`` the commit is rejected instead, whatever the edit changes.
 
         Args:
             package_name: App package name.

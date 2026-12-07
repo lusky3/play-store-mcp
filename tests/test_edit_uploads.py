@@ -206,7 +206,7 @@ def test_upload_apk_success(monkeypatch):
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
     _edits(service).delete.assert_not_called()
 
@@ -260,7 +260,7 @@ def test_upload_bundle_success(monkeypatch):
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
     _edits(service).delete.assert_not_called()
 
@@ -317,7 +317,7 @@ def test_upload_deobfuscation_file_success(monkeypatch):
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
     _edits(service).delete.assert_not_called()
 
@@ -396,7 +396,7 @@ def test_upload_expansion_file_success(monkeypatch):
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
     _edits(service).delete.assert_not_called()
 

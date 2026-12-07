@@ -242,7 +242,7 @@ def test_upload_image_success_png(monkeypatch):
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
     _edits(service).delete.assert_not_called()
 
@@ -268,7 +268,7 @@ def test_upload_image_jpeg_mimetype_and_missing_image(monkeypatch):
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
 
 
@@ -313,7 +313,7 @@ def test_delete_image_success():
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
     _edits(service).delete.assert_not_called()
 
@@ -359,7 +359,7 @@ def test_delete_all_images_success():
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
     _edits(service).delete.assert_not_called()
 
@@ -376,7 +376,7 @@ def test_delete_all_images_empty_response():
     _edits(service).commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
 
 

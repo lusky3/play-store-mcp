@@ -1,8 +1,9 @@
 """Tests for the changes-in-review commit policy.
 
-``edits.commit`` takes ``changesInReviewBehavior``. Google's default silently
-cancels a release already in review to submit the new one; this client refuses
-instead (``ERROR_IF_IN_REVIEW``) unless ``PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel``.
+``edits.commit`` takes ``changesInReviewBehavior``. By default this client states
+Google's own default (``CANCEL_IN_REVIEW_AND_SUBMIT``: a release already in review
+is cancelled to submit the new one). ``PLAY_STORE_MCP_CHANGES_IN_REVIEW=error`` opts
+in to refusing instead (``ERROR_IF_IN_REVIEW``).
 """
 
 from __future__ import annotations
@@ -139,7 +140,7 @@ def test_http_error_reason_appends_only_new_codes(body: dict[str, Any], expected
     assert client_module._http_error_reason(_http_error(body)) == expected
 
 
-def test_commit_defaults_to_error_if_in_review(
+def test_commit_defaults_to_cancel_in_review_and_submit(
     client: PlayStoreClient,
     _mock_service: MagicMock,
     tmp_path: Path,
@@ -155,17 +156,17 @@ def test_commit_defaults_to_error_if_in_review(
     edits.commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
     )
 
 
-def test_commit_honours_cancel_env(
+def test_commit_honours_error_env(
     client: PlayStoreClient,
     _mock_service: MagicMock,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, "cancel")
+    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, "error")
     edits = _mock_service.edits.return_value
     edits.commit.return_value.execute.return_value = {}
 
@@ -174,22 +175,26 @@ def test_commit_honours_cancel_env(
     edits.commit.assert_called_once_with(
         packageName="com.example.app",
         editId="edit-123",
-        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
     )
 
 
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        # Unset: the default refuses.
-        (None, "ERROR_IF_IN_REVIEW"),
-        ("error", "ERROR_IF_IN_REVIEW"),
-        # Google's own default.
+        # Unset, empty or whitespace-only: Google's own default.
+        (None, "CANCEL_IN_REVIEW_AND_SUBMIT"),
+        ("", "CANCEL_IN_REVIEW_AND_SUBMIT"),
+        ("   ", "CANCEL_IN_REVIEW_AND_SUBMIT"),
         ("cancel", "CANCEL_IN_REVIEW_AND_SUBMIT"),
+        # The opt-in safe mode.
+        ("error", "ERROR_IF_IN_REVIEW"),
         # Case-insensitive; surrounding whitespace is ignored.
+        ("ERROR", "ERROR_IF_IN_REVIEW"),
+        ("Error", "ERROR_IF_IN_REVIEW"),
+        ("  error  ", "ERROR_IF_IN_REVIEW"),
         ("CANCEL", "CANCEL_IN_REVIEW_AND_SUBMIT"),
-        ("Cancel", "CANCEL_IN_REVIEW_AND_SUBMIT"),
-        ("  cancel  ", "CANCEL_IN_REVIEW_AND_SUBMIT"),
+        ("  Cancel  ", "CANCEL_IN_REVIEW_AND_SUBMIT"),
     ],
 )
 def test_env_value_selects_behavior(
@@ -199,14 +204,20 @@ def test_env_value_selects_behavior(
         monkeypatch.delenv(CHANGES_IN_REVIEW_ENV, raising=False)
     else:
         monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, value)
+    log = MagicMock()
+    monkeypatch.setattr(client_module, "logger", log)
 
     assert changes_in_review_behavior() == expected
 
+    log.warning.assert_not_called()
 
-def test_unknown_env_value_falls_back_and_warns(
-    monkeypatch: pytest.MonkeyPatch,
+
+@pytest.mark.parametrize("value", ["eror", "bogus", "true", "error_if_in_review"])
+def test_unrecognized_env_value_refuses_and_warns_once(
+    monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, "bogus")
+    """A typo must fail to the non-destructive choice, not silently cancel a review."""
+    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, value)
     log = MagicMock()
     monkeypatch.setattr(client_module, "logger", log)
 
@@ -221,7 +232,8 @@ def test_commit_rejected_for_review_reports_google_reason(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv(CHANGES_IN_REVIEW_ENV, raising=False)
+    # Google only refuses in the opt-in safe mode.
+    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, "error")
     edits = _mock_service.edits.return_value
     edits.commit.return_value.execute.side_effect = _in_review_error()
 
@@ -229,6 +241,11 @@ def test_commit_rejected_for_review_reports_google_reason(
 
     assert result.success is False
     assert "CHANGES_ALREADY_IN_REVIEW" in result.message
+    edits.commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="ERROR_IF_IN_REVIEW",
+    )
     # The rejected commit leaves the edit to be cleaned up, not committed.
     edits.delete.assert_called_once()
 
@@ -270,7 +287,8 @@ def test_upload_commit_rejected_for_review_reports_google_reason(
     args: tuple[Any, ...],
     prefix: str,
 ) -> None:
-    monkeypatch.delenv(CHANGES_IN_REVIEW_ENV, raising=False)
+    # Google only refuses in the opt-in safe mode.
+    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, "error")
     monkeypatch.setattr(client_module, "MediaFileUpload", MagicMock())
     edits = _mock_service.edits.return_value
     edits.insert.return_value.execute.return_value = {"id": "edit-123"}
