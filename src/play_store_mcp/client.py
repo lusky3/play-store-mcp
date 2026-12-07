@@ -5246,11 +5246,7 @@ class PlayStoreClient:
         Returns:
             Delete result with success status.
 
-        Raises:
-            PlayStoreClientError: if ``image_type`` is not a valid image type
-                (raised before an edit is opened).
         """
-        _validate_image_type(image_type)
         self._logger.info(
             "Deleting image",
             package_name=package_name,
@@ -5260,6 +5256,9 @@ class PlayStoreClient:
         )
         edit_id: str | None = None
         try:
+            # Inside the try so an invalid type is reported as a failed result,
+            # like every other failure of this tool, before any edit is opened.
+            _validate_image_type(image_type)
             service = self._get_service()
             edit_id = self._create_edit(package_name)
 
@@ -5311,11 +5310,7 @@ class PlayStoreClient:
         Returns:
             Delete result with the number of images deleted.
 
-        Raises:
-            PlayStoreClientError: if ``image_type`` is not a valid image type
-                (raised before an edit is opened).
         """
-        _validate_image_type(image_type)
         self._logger.info(
             "Deleting all images",
             package_name=package_name,
@@ -5324,6 +5319,9 @@ class PlayStoreClient:
         )
         edit_id: str | None = None
         try:
+            # Inside the try so an invalid type is reported as a failed result,
+            # like every other failure of this tool, before any edit is opened.
+            _validate_image_type(image_type)
             service = self._get_service()
             edit_id = self._create_edit(package_name)
 

@@ -450,25 +450,48 @@ def test_image_types_match_googles_app_image_type_enum():
     assert client_module._IMAGE_TYPES[1:] == _USABLE_IMAGE_TYPES
 
 
-@pytest.mark.parametrize("call", _IMAGE_TYPE_CALLS)
-@pytest.mark.parametrize("image_type", ["screenshots", "Icon", "phoneScreenshots ", ""])
+_INVALID_IMAGE_TYPES = ["screenshots", "Icon", "phoneScreenshots ", ""]
+
+
+def _assert_names_usable_types_only(message: str) -> None:
+    assert "Invalid image_type" in message
+    for valid in _USABLE_IMAGE_TYPES:
+        assert valid in message
+    assert "appImageTypeUnspecified" not in message
+
+
+@pytest.mark.parametrize("call", _IMAGE_TYPE_CALLS[:2])
+@pytest.mark.parametrize("image_type", _INVALID_IMAGE_TYPES)
 def test_invalid_image_type_raises_before_any_api_call(call, image_type, monkeypatch):
+    """list_images and upload_image report failures by raising."""
     service = MagicMock()
     media_ctor = MagicMock()
     monkeypatch.setattr(client_module, "MediaFileUpload", media_ctor)
     client = _client(service)
 
-    with pytest.raises(PlayStoreClientError, match="Invalid image_type") as excinfo:
+    with pytest.raises(PlayStoreClientError) as excinfo:
         call(client, image_type)
 
-    message = str(excinfo.value)
-    for valid in _USABLE_IMAGE_TYPES:
-        assert valid in message
-    assert "appImageTypeUnspecified" not in message
+    _assert_names_usable_types_only(str(excinfo.value))
     # No edit is opened, and nothing else is sent either.
-    _edits(service).insert.assert_not_called()
     assert service.mock_calls == []
     media_ctor.assert_not_called()
+
+
+@pytest.mark.parametrize("call", _IMAGE_TYPE_CALLS[2:])
+@pytest.mark.parametrize("image_type", _INVALID_IMAGE_TYPES)
+def test_invalid_image_type_fails_delete_result_before_any_api_call(call, image_type):
+    """The delete tools report failures as a result, and still do for a bad type."""
+    service = MagicMock()
+    client = _client(service)
+
+    result = call(client, image_type)
+
+    assert result.success is False
+    assert result.deleted_count == 0
+    _assert_names_usable_types_only(result.message)
+    # No edit is opened, committed or discarded.
+    assert service.mock_calls == []
 
 
 @pytest.mark.parametrize("image_type", ["appImageTypeUnspecified", *_USABLE_IMAGE_TYPES])

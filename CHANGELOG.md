@@ -79,9 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `delete_all_images`) reject an invalid `image_type` with a clear error naming
   the valid types, before an edit is opened. Previously an edit was opened first
   and the Google client library's `TypeError` surfaced: raw from `list_images`,
-  and inside the failure message of the other three. For an invalid type,
-  `delete_image` and `delete_all_images` now raise that error instead of
-  returning a `success: false` result.
+  and inside the failure message of the other three. `delete_image` and
+  `delete_all_images` still report it as a `success: false` result.
 - The in-app product tools (`list_in_app_products`, `get_in_app_product` and the
   create, update, patch, delete and batch tools) now explain Google's "Please
   migrate to the new publishing API." refusal: Google no longer serves the
