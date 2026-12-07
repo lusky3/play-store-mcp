@@ -61,10 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Dependencies
 - Raised the minimum supported `google-api-python-client` from 2.180.0 to
-  2.203.0: older releases bundle API definitions without `changesInReviewBehavior`
-  on `edits.commit` and without `applications.tracks.releases`, so every
+  2.203.0. The previous floor allowed releases whose bundled API definition
+  lacks `changesInReviewBehavior` on `edits.commit` and
+  `applications.tracks.releases` (verified for 2.188.0 and earlier), where every
   edit-based write would fail with `TypeError: Got an unexpected keyword
-  argument` and `list_track_releases` with an `AttributeError`.
+  argument` and `list_track_releases` with an `AttributeError`. The floor is now
+  the version this release is tested against.
 - Bumped `google-api-python-client` 2.201.0 → 2.203.0, whose bundled Android
   Publisher definition (revision 20261117) adds the `subscriptionsv2` offer
   targeting and plan transition methods. A new test checks every API call in

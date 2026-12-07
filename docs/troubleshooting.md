@@ -78,10 +78,11 @@ are deploy, promote, listing, testers, uploads and image deletes.
     This client deletes the edit when a commit fails, so nothing is half-applied:
     re-run the tool once the review finishes. To restore the old behavior (cancel
     the in-review release and submit the new one), set
-    `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel`. The setting is server-wide: it is an
-    environment variable read at startup (restart the server after changing it),
-    it cannot be set per call, and on a hosted server only the operator can
-    change it. See [Configuration](configuration.md).
+    `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel`. The setting is server-wide: the
+    variable is set in the server's environment and applies to the whole server
+    (it cannot be set per call), changing it means restarting the server with the
+    new value, and on a hosted server only the operator can change it. See
+    [Configuration](configuration.md).
 
 ### Rate Limiting (HTTP 429)
 
