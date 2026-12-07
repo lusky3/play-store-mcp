@@ -1561,13 +1561,19 @@ flattens the per-signing-key response into one entry per downloadable APK, each
 with a `download_id` and an `apk_type` (`split`, `standalone`, `universal`,
 `asset_pack_slice`, or `recovery`). Read-only (available in read-only mode).
 
+The unfiltered list can run to hundreds of rows for a single bundle (one per
+split and device configuration). Pass `apk_type` to keep one kind only:
+`apk_type="universal"` returns the single universal APK.
+
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `package_name` | string | Yes | App package name |
 | `version_code` | integer | Yes | Version code of the app bundle |
+| `apk_type` | string | No | Return only APKs of this type: `split`, `standalone`, `universal`, `asset_pack_slice` or `recovery`. Default: all types. Any other value is rejected before the API is called |
 
 ```python
 list_generated_apks("com.example.myapp", version_code=42)
+list_generated_apks("com.example.myapp", version_code=42, apk_type="universal")
 ```
 
 ### download_generated_apk

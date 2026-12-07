@@ -120,6 +120,17 @@ _RELEASE_LIFECYCLE_PREFIX = "RELEASE_LIFECYCLE_STATE_"
 # product voids (0, Google's default, returns in-app product voids only).
 _VOIDED_TYPE_WITH_SUBSCRIPTIONS = 1
 
+# The ``apk_type`` values ``list_generated_apks`` reports and accepts as a filter,
+# each with the generatedapks.list response fields holding its APKs. Rows are
+# emitted in this order. Every field is a list, except the single universal APK.
+_GENERATED_APK_TYPES: dict[str, tuple[str, ...]] = {
+    "split": ("generatedSplitApks", "unprotectedGeneratedSplitApks"),
+    "standalone": ("generatedStandaloneApks", "unprotectedGeneratedStandaloneApks"),
+    "asset_pack_slice": ("generatedAssetPackSlices",),
+    "recovery": ("generatedRecoveryModules",),
+    "universal": ("generatedUniversalApk",),
+}
+
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
 _MIME_TYPE_APK = "application/vnd.android.package-archive"
@@ -220,6 +231,34 @@ def _error_info_code(detail: Any) -> str | None:
         return None
     code = detail.get("reason")
     return code if isinstance(code, str) and code else None
+
+
+def _wanted_generated_apk_types(apk_type: str | None) -> tuple[str, ...]:
+    """The apk types to report for a ``list_generated_apks`` filter (None: all).
+
+    Raises:
+        PlayStoreClientError: if ``apk_type`` is not one of the known types.
+    """
+    if apk_type is None:
+        return tuple(_GENERATED_APK_TYPES)
+    if apk_type not in _GENERATED_APK_TYPES:
+        raise PlayStoreClientError(
+            f"Invalid apk_type '{apk_type}'; must be one of: {', '.join(_GENERATED_APK_TYPES)}"
+        )
+    return (apk_type,)
+
+
+def _generated_apk_download_ids(entry: dict[str, Any], apk_type: str) -> list[str]:
+    """Download IDs of the ``apk_type`` APKs in one signing-key entry.
+
+    Sub-entries without a ``downloadId`` are skipped.
+    """
+    download_ids: list[str] = []
+    for field_name in _GENERATED_APK_TYPES[apk_type]:
+        value = entry.get(field_name) or []
+        subs = value if isinstance(value, list) else [value]
+        download_ids.extend(sub["downloadId"] for sub in subs if sub.get("downloadId"))
+    return download_ids
 
 
 def _unsafe_track_name_reason(track: str) -> str | None:
@@ -5972,6 +6011,7 @@ class PlayStoreClient:
         self,
         package_name: str,
         version_code: int,
+        apk_type: str | None = None,
     ) -> list[GeneratedApksDownload]:
         """List the downloadable APKs generated from an app bundle version.
 
@@ -5979,17 +6019,30 @@ class PlayStoreClient:
         and recovery APKs from an uploaded app bundle. This flattens the
         per-signing-key response into one item per downloadable APK.
 
+        The unfiltered list can run to hundreds of rows for a single bundle.
+        Pass ``apk_type`` to keep one kind only: ``apk_type="universal"``
+        returns the single universal APK.
+
         Args:
             package_name: App package name.
             version_code: Version code of the app bundle.
+            apk_type: Return only APKs of this type: split, standalone,
+                universal, asset_pack_slice or recovery. None (the default)
+                returns every type.
 
         Returns:
             List of downloadable generated APKs, each with its download ID and type.
+
+        Raises:
+            PlayStoreClientError: if ``apk_type`` is not one of the types above
+                (raised before any API call), or if the API call fails.
         """
+        wanted_types = _wanted_generated_apk_types(apk_type)
         self._logger.info(
             "Listing generated APKs",
             package_name=package_name,
             version_code=version_code,
+            apk_type=apk_type,
         )
         service = self._get_service()
 
@@ -5998,45 +6051,20 @@ class PlayStoreClient:
                 service.generatedapks().list(packageName=package_name, versionCode=version_code)
             )
 
-            downloads: list[GeneratedApksDownload] = []
-            for entry in result.get("generatedApks", []):
-                # Each signing-key entry holds several sub-lists (plus optional
-                # unprotected variants) and a single universal APK object; every
-                # sub-entry carries a "downloadId". Flatten them all.
-                list_fields: list[tuple[str, str]] = [
-                    ("generatedSplitApks", "split"),
-                    ("unprotectedGeneratedSplitApks", "split"),
-                    ("generatedStandaloneApks", "standalone"),
-                    ("unprotectedGeneratedStandaloneApks", "standalone"),
-                    ("generatedAssetPackSlices", "asset_pack_slice"),
-                    ("generatedRecoveryModules", "recovery"),
-                ]
-                for field_name, apk_type in list_fields:
-                    for sub in entry.get(field_name, []):
-                        download_id = sub.get("downloadId")
-                        if download_id:
-                            downloads.append(
-                                GeneratedApksDownload(
-                                    package_name=package_name,
-                                    version_code=version_code,
-                                    download_id=download_id,
-                                    apk_type=apk_type,
-                                )
-                            )
-
-                universal = entry.get("generatedUniversalApk") or {}
-                universal_download_id = universal.get("downloadId")
-                if universal_download_id:
-                    downloads.append(
-                        GeneratedApksDownload(
-                            package_name=package_name,
-                            version_code=version_code,
-                            download_id=universal_download_id,
-                            apk_type="universal",
-                        )
-                    )
-
-            return downloads
+            # Each signing-key entry holds several sub-lists (plus optional
+            # unprotected variants) and a single universal APK object; every
+            # sub-entry carries a "downloadId". Flatten them all.
+            return [
+                GeneratedApksDownload(
+                    package_name=package_name,
+                    version_code=version_code,
+                    download_id=download_id,
+                    apk_type=kind,
+                )
+                for entry in result.get("generatedApks", [])
+                for kind in wanted_types
+                for download_id in _generated_apk_download_ids(entry, kind)
+            ]
 
         except HttpError as e:
             self._logger.exception("Failed to list generated APKs", error=str(e))

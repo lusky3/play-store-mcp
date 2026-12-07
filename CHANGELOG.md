@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server's environment (restart the server to change it), it cannot be set
   per call, and on a hosted server only the operator can set it. An
   unrecognized value is treated as `error`, with a warning.
+- `list_generated_apks` gains an optional `apk_type` filter (`split`,
+  `standalone`, `universal`, `asset_pack_slice` or `recovery`). The unfiltered
+  list can run to hundreds of rows for one bundle; `apk_type="universal"`
+  returns the single universal APK. An unknown value is rejected before the API
+  is called. The default result is unchanged.
 
 ### Changed
 - Committing an edit now states Google's default,

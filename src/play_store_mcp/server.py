@@ -3001,6 +3001,7 @@ def add_app_recovery_targeting(
 def list_generated_apks(
     package_name: str,
     version_code: int,
+    apk_type: str | None = None,
 ) -> list[dict[str, Any]]:
     """List the APKs Google Play generated from an app bundle version.
 
@@ -3008,9 +3009,16 @@ def list_generated_apks(
     universal, asset pack slice, or recovery), each with a download ID that can
     be passed to `download_generated_apk`.
 
+    The unfiltered list can run to hundreds of rows for a single bundle. Pass
+    apk_type to keep one kind only: apk_type="universal" returns the single
+    universal APK.
+
     Args:
         package_name: App package name
         version_code: Version code of the app bundle
+        apk_type: Return only APKs of this type - one of: split, standalone,
+            universal, asset_pack_slice, recovery (default: all types). Any
+            other value is an error
 
     Returns:
         List of downloadable generated APKs with their download IDs and types
@@ -3020,6 +3028,7 @@ def list_generated_apks(
     downloads = client.list_generated_apks(
         package_name=package_name,
         version_code=version_code,
+        apk_type=apk_type,
     )
     return [download.model_dump() for download in downloads]
 
