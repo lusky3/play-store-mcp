@@ -472,7 +472,9 @@ def get_app_details(
         language: Language code for localized content (default: en-US)
 
     Returns:
-        App details including title, descriptions, and developer information
+        App details including title, descriptions, and the developer's contact
+        email and website. developer_name is always null: Google's API does not
+        provide it
     """
     client = get_client_from_context()
 
@@ -601,7 +603,9 @@ def list_subscriptions(
             price table (default: False)
 
     Returns:
-        List of subscription products with their base plans
+        List of subscription products with their base plans. status is always
+        null: Google's API has no product-level status. See each base plan's
+        ``state`` (DRAFT, ACTIVE or INACTIVE) instead
     """
     client = get_client_from_context()
 
@@ -1664,7 +1668,9 @@ def get_subscription(
         product_id: Subscription product ID
 
     Returns:
-        Subscription product details including base plans
+        Subscription product details including base plans. status is always
+        null: Google's API has no product-level status. See each base plan's
+        ``state`` (DRAFT, ACTIVE or INACTIVE) instead
     """
     client = get_client_from_context()
 
@@ -2428,14 +2434,16 @@ def get_testers(
     package_name: str,
     track: str,
 ) -> dict[str, Any]:
-    """Get testers for a specific testing track.
+    """Get the Google Groups that are testers for a specific testing track.
 
     Args:
         package_name: App package name
         track: Track name (internal, alpha, beta)
 
     Returns:
-        Tester information with list of email addresses
+        The track and google_groups: the email addresses of the Google Groups
+        whose members are testers. Google's API does not support individual
+        tester emails, so none are returned
     """
     client = get_client_from_context()
 
@@ -3223,13 +3231,19 @@ def get_expansion_file(
     Expansion files are used for large apps (especially games) that exceed
     the 100MB APK size limit.
 
+    A result without file_size means Google found no expansion file for that
+    version code. That also happens when the version code itself does not exist
+    (Google answers 404 in both cases); use list_bundles / list_apks to confirm
+    the version code.
+
     Args:
         package_name: App package name
         version_code: APK version code
         expansion_file_type: Type of expansion file (main or patch)
 
     Returns:
-        Expansion file information including size and references
+        Expansion file information including size and references; file_size is
+        null when no expansion file was found
     """
     client = get_client_from_context()
 

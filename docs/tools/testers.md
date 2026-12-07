@@ -8,7 +8,7 @@ Testers can be managed via Google Group email addresses. They apply to the `inte
 
 ## get_testers
 
-Get the current list of testers for a specific testing track.
+Get the Google Groups that are testers for a specific testing track.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -16,6 +16,11 @@ Get the current list of testers for a specific testing track.
 | `track` | string | Yes | Track name: `internal`, `alpha`, or `beta` |
 
 Returns: `track`, `google_groups`
+
+`google_groups` holds the email addresses of the Google Groups whose members are
+testers, not the testers' own addresses. Google's API does not support
+individual tester emails, so testers added one by one in Play Console are not
+returned. The list is empty when the track has no tester groups.
 
 ```python
 get_testers("com.example.myapp", track="alpha")

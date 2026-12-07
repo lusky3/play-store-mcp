@@ -15,6 +15,9 @@ List all subscription products for an app.
 
 Each subscription includes: `product_id`, `status`, `base_plans`
 
+`status` is always `null`: Google's API has no product-level subscription
+status. Read each base plan's `state` (`DRAFT`, `ACTIVE` or `INACTIVE`) instead.
+
 By default each base plan's per-region price table (`regionalConfigs`, about 170
 regions) is replaced with `regionalConfigCount`. The full table quickly exceeds a
 tool result's size limit. Use [`get_subscription`](#get_subscription) for one
@@ -90,6 +93,10 @@ regions used for regional prices.
 ### get_subscription
 
 Get details of a specific subscription product. Read-only (available in read-only mode).
+
+Returns `product_id`, `status` and `base_plans`. `status` is always `null`:
+Google's API has no product-level subscription status. Read each base plan's
+`state` (`DRAFT`, `ACTIVE` or `INACTIVE`) instead.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

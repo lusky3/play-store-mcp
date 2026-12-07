@@ -88,6 +88,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   legacy in-app products API for an app that has moved to one-time products, and
   the error points to the one-time product tools. Other error messages are
   unchanged.
+- Corrected documentation, with no change to what the tools return:
+  `get_testers` returns Google Group email addresses (the API does not support
+  individual tester emails); `developer_name` from `get_app_details` and
+  `status` on subscription products are always `null` because Google's API does
+  not provide them (read each base plan's `state` instead of `status`); and a
+  `get_expansion_file` result without `file_size` means Google found no
+  expansion file for that version code, which also happens when the version
+  code does not exist (Google answers 404 in both cases).
 
 ### Dependencies
 - Raised the minimum supported `google-api-python-client` from 2.180.0 to

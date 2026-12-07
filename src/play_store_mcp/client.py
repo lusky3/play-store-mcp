@@ -1490,7 +1490,8 @@ class PlayStoreClient:
             language: Language code for localized content.
 
         Returns:
-            App details.
+            App details. ``developer_name`` is always None: Google's
+            edits.details API does not provide the developer name.
         """
         self._logger.info("Fetching app details", package_name=package_name, language=language)
         service = self._get_service()
@@ -1673,7 +1674,9 @@ class PlayStoreClient:
             package_name: App package name.
 
         Returns:
-            List of subscription products.
+            List of subscription products. ``status`` is always None: Google's
+            API has no product-level status. Each base plan's ``state`` (DRAFT,
+            ACTIVE or INACTIVE) says whether that plan is live.
         """
         self._logger.info("Listing subscriptions", package_name=package_name)
         service = self._get_service()
@@ -3403,7 +3406,11 @@ class PlayStoreClient:
 
     @staticmethod
     def _parse_subscription(package_name: str, data: dict[str, Any]) -> SubscriptionProduct:
-        """Parse a Subscription API resource into a SubscriptionProduct model."""
+        """Parse a Subscription API resource into a SubscriptionProduct model.
+
+        ``status`` is always None: the Subscription resource has no status field.
+        Each base plan carries its own ``state`` instead.
+        """
         return SubscriptionProduct(
             product_id=data.get("productId", ""),
             package_name=package_name,
@@ -3419,7 +3426,9 @@ class PlayStoreClient:
             product_id: Subscription product ID.
 
         Returns:
-            Subscription product details.
+            Subscription product details. ``status`` is always None: Google's
+            API has no product-level status. Each base plan's ``state`` (DRAFT,
+            ACTIVE or INACTIVE) says whether that plan is live.
         """
         self._logger.info("Getting subscription", package_name=package_name, product_id=product_id)
         service = self._get_service()
@@ -4582,14 +4591,17 @@ class PlayStoreClient:
     # =========================================================================
 
     def get_testers(self, package_name: str, track: str) -> TesterInfo:
-        """Get testers for a specific track.
+        """Get the Google Groups that are testers for a specific track.
 
         Args:
             package_name: App package name.
             track: Track name (internal, alpha, beta).
 
         Returns:
-            Tester information.
+            The track and ``google_groups``, the email addresses of the Google
+            Groups whose members are testers. Google's API does not support
+            individual tester emails, so none are returned. The list is empty
+            when the track has no tester groups (Google answers 404).
         """
         self._logger.info("Getting testers", package_name=package_name, track=track)
         service = self._get_service()
@@ -4758,13 +4770,19 @@ class PlayStoreClient:
     ) -> ExpansionFile:
         """Get expansion file information.
 
+        Google answers 404 both when the version has no expansion file and when
+        the version code does not exist. Both cases return an ``ExpansionFile``
+        without ``file_size`` rather than raising, so they cannot be told apart
+        here; use ``list_bundles`` / ``list_apks`` to confirm the version code.
+
         Args:
             package_name: App package name.
             version_code: APK version code.
             expansion_file_type: Type of expansion file (main or patch).
 
         Returns:
-            Expansion file information.
+            Expansion file information. ``file_size`` is None when Google found
+            no expansion file for that version code.
         """
         self._logger.info(
             "Getting expansion file",
@@ -4796,7 +4814,8 @@ class PlayStoreClient:
 
         except HttpError as e:
             if e.resp.status == 404:
-                # No expansion file
+                # No expansion file, or no such version code: Google answers
+                # 404 for both.
                 return ExpansionFile(
                     version_code=version_code,
                     expansion_file_type=expansion_file_type,

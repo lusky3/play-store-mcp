@@ -202,6 +202,9 @@ Get app metadata including title, description, and developer info.
 
 Returns: `title`, `short_description`, `full_description`, `default_language`, `developer_name`, `developer_email`, `developer_website`
 
+`developer_name` is always `null`: Google's API (`edits.details`) does not
+provide the developer name. The field is kept so existing callers do not break.
+
 ```python
 get_app_details("com.example.myapp", language="en-US")
 ```

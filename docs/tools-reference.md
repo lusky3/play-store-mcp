@@ -272,3 +272,9 @@ Get information about APK expansion files (main or patch) for a specific APK ver
 | `expansion_file_type` | string | No | `main` | Type: `main` or `patch` |
 
 > **Note:** The client manages edit sessions internally — you do not need to supply an `edit_id`.
+
+A result without `file_size` means Google found no expansion file for that
+version code. That also happens when the version code itself does not exist:
+Google answers 404 in both cases and the tool returns the same empty result
+rather than an error. Use `list_bundles` / `list_apks` to confirm the version
+code.
