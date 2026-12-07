@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from importlib import resources
 from unittest.mock import MagicMock
 
 import pytest
@@ -392,6 +394,99 @@ def test_delete_all_images_http_error_abandons_edit():
     assert "Failed to delete all images" in result.message
     _edits(service).delete.assert_called_once_with(packageName="com.example.app", editId="edit-123")
     _edits(service).commit.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Client: image_type is validated before an edit is opened
+# ---------------------------------------------------------------------------
+
+_USABLE_IMAGE_TYPES = (
+    "phoneScreenshots",
+    "sevenInchScreenshots",
+    "tenInchScreenshots",
+    "tvScreenshots",
+    "wearScreenshots",
+    "icon",
+    "featureGraphic",
+    "tvBanner",
+)
+
+# Every client method that takes an image_type.
+_IMAGE_TYPE_CALLS = [
+    pytest.param(
+        lambda c, image_type: c.list_images("com.example.app", "en-US", image_type),
+        id="list_images",
+    ),
+    pytest.param(
+        lambda c, image_type: c.upload_image(
+            "com.example.app", "en-US", image_type, "/data/assets/icon.png"
+        ),
+        id="upload_image",
+    ),
+    pytest.param(
+        lambda c, image_type: c.delete_image("com.example.app", "en-US", image_type, "img-1"),
+        id="delete_image",
+    ),
+    pytest.param(
+        lambda c, image_type: c.delete_all_images("com.example.app", "en-US", image_type),
+        id="delete_all_images",
+    ),
+]
+
+
+def test_image_types_match_googles_app_image_type_enum():
+    document = json.loads(
+        resources.files("googleapiclient")
+        .joinpath("discovery_cache", "documents", "androidpublisher.v3.json")
+        .read_text(encoding="utf-8")
+    )
+    methods = document["resources"]["edits"]["resources"]["images"]["methods"]
+
+    for method in ("list", "upload", "delete", "deleteall"):
+        enum = methods[method]["parameters"]["imageType"]["enum"]
+        assert tuple(enum) == client_module._IMAGE_TYPES
+
+    assert len(client_module._IMAGE_TYPES) == 9
+    assert client_module._IMAGE_TYPES[1:] == _USABLE_IMAGE_TYPES
+
+
+@pytest.mark.parametrize("call", _IMAGE_TYPE_CALLS)
+@pytest.mark.parametrize("image_type", ["screenshots", "Icon", "phoneScreenshots ", ""])
+def test_invalid_image_type_raises_before_any_api_call(call, image_type, monkeypatch):
+    service = MagicMock()
+    media_ctor = MagicMock()
+    monkeypatch.setattr(client_module, "MediaFileUpload", media_ctor)
+    client = _client(service)
+
+    with pytest.raises(PlayStoreClientError, match="Invalid image_type") as excinfo:
+        call(client, image_type)
+
+    message = str(excinfo.value)
+    for valid in _USABLE_IMAGE_TYPES:
+        assert valid in message
+    assert "appImageTypeUnspecified" not in message
+    # No edit is opened, and nothing else is sent either.
+    _edits(service).insert.assert_not_called()
+    assert service.mock_calls == []
+    media_ctor.assert_not_called()
+
+
+@pytest.mark.parametrize("image_type", ["appImageTypeUnspecified", *_USABLE_IMAGE_TYPES])
+def test_every_app_image_type_value_is_accepted(image_type):
+    service = MagicMock()
+    _prime_edit(service)
+    _images(service).list.return_value.execute.return_value = {"images": [{"id": "i1"}]}
+    client = _client(service)
+
+    images = client.list_images("com.example.app", "en-US", image_type)
+
+    assert [i.image_type for i in images] == [image_type]
+    _images(service).list.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        language="en-US",
+        imageType=image_type,
+    )
 
 
 # ---------------------------------------------------------------------------

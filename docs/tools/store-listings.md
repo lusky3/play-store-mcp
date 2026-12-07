@@ -79,7 +79,8 @@ shown on a store listing for a given language.
 !!! info "Image types"
     `image_type` is one of: `phoneScreenshots`, `sevenInchScreenshots`,
     `tenInchScreenshots`, `tvScreenshots`, `wearScreenshots`, `icon`,
-    `featureGraphic`, `tvBanner`.
+    `featureGraphic`, `tvBanner`. Any other value is rejected with an error
+    naming these types, before an edit is opened.
 
 ### list_images
 

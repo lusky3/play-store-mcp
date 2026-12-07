@@ -131,6 +131,22 @@ _GENERATED_APK_TYPES: dict[str, tuple[str, ...]] = {
     "universal": ("generatedUniversalApk",),
 }
 
+# Google's AppImageType enum: the ``imageType`` values of edits.images.*, as in
+# the bundled API definition. The first is the enum's "unspecified" placeholder,
+# which the client library accepts, so it is not rejected here; error messages
+# name the eight usable types only.
+_IMAGE_TYPES = (
+    "appImageTypeUnspecified",
+    "phoneScreenshots",
+    "sevenInchScreenshots",
+    "tenInchScreenshots",
+    "tvScreenshots",
+    "wearScreenshots",
+    "icon",
+    "featureGraphic",
+    "tvBanner",
+)
+
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
 _MIME_TYPE_APK = "application/vnd.android.package-archive"
@@ -259,6 +275,21 @@ def _generated_apk_download_ids(entry: dict[str, Any], apk_type: str) -> list[st
         subs = value if isinstance(value, list) else [value]
         download_ids.extend(sub["downloadId"] for sub in subs if sub.get("downloadId"))
     return download_ids
+
+
+def _validate_image_type(image_type: str) -> None:
+    """Reject an ``image_type`` that is not a value of Google's AppImageType enum.
+
+    The Google client library raises a bare ``TypeError`` for such a value, and
+    only once the request is built, after an edit has been opened.
+
+    Raises:
+        PlayStoreClientError: naming the valid image types.
+    """
+    if image_type not in _IMAGE_TYPES:
+        raise PlayStoreClientError(
+            f"Invalid image_type '{image_type}'; must be one of: {', '.join(_IMAGE_TYPES[1:])}"
+        )
 
 
 def _unsafe_track_name_reason(track: str) -> str | None:
@@ -5046,7 +5077,12 @@ class PlayStoreClient:
 
         Returns:
             List of images with their IDs, URLs and hashes.
+
+        Raises:
+            PlayStoreClientError: if ``image_type`` is not a valid image type
+                (raised before an edit is opened), or if the API call fails.
         """
+        _validate_image_type(image_type)
         self._logger.info(
             "Listing images",
             package_name=package_name,
@@ -5094,7 +5130,12 @@ class PlayStoreClient:
 
         Returns:
             The uploaded image with its ID, URL and hashes.
+
+        Raises:
+            PlayStoreClientError: if ``image_type`` is not a valid image type
+                (raised before an edit is opened), or if the upload fails.
         """
+        _validate_image_type(image_type)
         self._logger.info(
             "Uploading image",
             package_name=package_name,
@@ -5148,7 +5189,12 @@ class PlayStoreClient:
 
         Returns:
             Delete result with success status.
+
+        Raises:
+            PlayStoreClientError: if ``image_type`` is not a valid image type
+                (raised before an edit is opened).
         """
+        _validate_image_type(image_type)
         self._logger.info(
             "Deleting image",
             package_name=package_name,
@@ -5208,7 +5254,12 @@ class PlayStoreClient:
 
         Returns:
             Delete result with the number of images deleted.
+
+        Raises:
+            PlayStoreClientError: if ``image_type`` is not a valid image type
+                (raised before an edit is opened).
         """
+        _validate_image_type(image_type)
         self._logger.info(
             "Deleting all images",
             package_name=package_name,

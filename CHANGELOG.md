@@ -75,6 +75,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `voided_quantity` and `purchase_time`. Google's API definition says
   `start_time_millis` cannot be older than 30 days; the value is passed through
   unchanged.
+- The image tools (`list_images`, `upload_image`, `delete_image`,
+  `delete_all_images`) reject an invalid `image_type` with a clear error naming
+  the valid types, before an edit is opened. Previously an edit was opened first
+  and the Google client library's `TypeError` surfaced: raw from `list_images`,
+  and inside the failure message of the other three. For an invalid type,
+  `delete_image` and `delete_all_images` now raise that error instead of
+  returning a `success: false` result.
 
 ### Dependencies
 - Raised the minimum supported `google-api-python-client` from 2.180.0 to
