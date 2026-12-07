@@ -95,8 +95,10 @@ MAX_RETRIES = 3
 INITIAL_BACKOFF = 1.0  # seconds
 MAX_BACKOFF = 32.0  # seconds
 
-# Form-factor track prefixes (developers.google.com/android-publisher/tracks),
-# used as "<prefix>:<standard track>", e.g. "wear:production".
+# Standard tracks, and the form-factor track prefixes
+# (developers.google.com/android-publisher/tracks) used as
+# "<prefix>:<standard track>", e.g. "wear:production".
+_STANDARD_TRACKS = ("internal", "alpha", "beta", "production")
 _FORM_FACTOR_TRACK_PREFIXES = ("wear", "automotive", "tv", "android_xr", "google_play_games_pc")
 
 # Package name: two or more dot-separated segments, each starting with a letter.
@@ -107,6 +109,16 @@ _PACKAGE_NAME_PATTERN = re.compile(r"[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_
 # resource path (``{+parent}`` is not percent-escaped): path, query, fragment
 # and percent-escape markers, plus control characters and line separators.
 _TRACK_UNSAFE_CHARS = re.compile(r"[/?#%\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+# Play Console's app title limit, in characters.
+_TITLE_MAX_CHARS = 30
+
+# Prefix of ReleaseSummary.releaseLifecycleState values, dropped from results.
+_RELEASE_LIFECYCLE_PREFIX = "RELEASE_LIFECYCLE_STATE_"
+
+# voidedpurchases.list ``type``: 1 returns subscription voids as well as in-app
+# product voids (0, Google's default, returns in-app product voids only).
+_VOIDED_TYPE_WITH_SUBSCRIPTIONS = 1
 
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
@@ -145,7 +157,7 @@ _REVOCATION_CONTEXTS: dict[str, dict[str, dict]] = {
 CHANGES_IN_REVIEW_ENV = "PLAY_STORE_MCP_CHANGES_IN_REVIEW"
 _CHANGES_IN_REVIEW_DEFAULT = "ERROR_IF_IN_REVIEW"
 _CHANGES_IN_REVIEW_BEHAVIORS = {
-    "error": "ERROR_IF_IN_REVIEW",
+    "error": _CHANGES_IN_REVIEW_DEFAULT,
     "cancel": "CANCEL_IN_REVIEW_AND_SUBMIT",
 }
 
@@ -190,16 +202,16 @@ def _http_error_reason(error: HttpError) -> str:
     """
     reason = error.reason
     details = error.error_details if isinstance(error.error_details, list) else []
-    codes = [
-        d["reason"]
-        for d in details
-        if isinstance(d, dict)
-        and str(d.get("@type", "")).endswith("ErrorInfo")
-        and isinstance(d.get("reason"), str)
-        and d["reason"]
-        and d["reason"] not in reason
-    ]
+    codes = [code for code in map(_error_info_code, details) if code and code not in reason]
     return f"{reason} [{', '.join(codes)}]" if codes else reason
+
+
+def _error_info_code(detail: Any) -> str | None:
+    """The non-empty ``reason`` of a ``google.rpc.ErrorInfo`` detail, else None."""
+    if not isinstance(detail, dict) or not str(detail.get("@type", "")).endswith("ErrorInfo"):
+        return None
+    code = detail.get("reason")
+    return code if isinstance(code, str) and code else None
 
 
 def _unsafe_track_name_reason(track: str) -> str | None:
@@ -232,10 +244,16 @@ def _parse_timestamp(value: dict[str, Any] | None) -> datetime | None:
 
 
 def _millis_to_datetime(value: str | int | None) -> datetime | None:
-    """Convert an epoch-milliseconds value (int64 JSON strings included) to UTC, or None."""
+    """Convert an epoch-milliseconds value (int64 JSON strings included) to UTC.
+
+    Returns None for a missing, malformed or out-of-range value.
+    """
     if not value:
         return None
-    return datetime.fromtimestamp(int(value) / 1000, tz=UTC)
+    try:
+        return datetime.fromtimestamp(int(value) / 1000, tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 def _parse_rfc3339(value: str | None) -> datetime | None:
@@ -250,6 +268,28 @@ def _parse_rfc3339(value: str | None) -> datetime | None:
         return datetime.fromisoformat(value)
     except (TypeError, ValueError):
         return None
+
+
+def _voided_purchases_query(
+    package_name: str,
+    max_results: int,
+    start_time_millis: int | None,
+    end_time_millis: int | None,
+    include_subscriptions: bool,
+    include_partial_refunds: bool,
+) -> dict[str, Any]:
+    """Build the voidedpurchases.list parameters that are the same for every page."""
+    query: dict[str, Any] = {"packageName": package_name, "maxResults": max_results}
+    if include_subscriptions:
+        query["type"] = _VOIDED_TYPE_WITH_SUBSCRIPTIONS
+    # startTime/endTime are int64 query parameters: send them as strings.
+    if start_time_millis is not None:
+        query["startTime"] = str(start_time_millis)
+    if end_time_millis is not None:
+        query["endTime"] = str(end_time_millis)
+    if include_partial_refunds:
+        query["includeQuantityBasedPartialRefund"] = True
+    return query
 
 
 def _parse_review(review_data: dict[str, Any]) -> Review | None:
@@ -472,18 +512,17 @@ class PlayStoreClient:
         Returns:
             List of validation errors (empty if valid).
         """
-        standard = ["internal", "alpha", "beta", "production"]
         prefix, _, base = track.partition(":")
-        is_form_factor = prefix in _FORM_FACTOR_TRACK_PREFIXES and base in standard
+        is_form_factor = prefix in _FORM_FACTOR_TRACK_PREFIXES and base in _STANDARD_TRACKS
         unsafe_reason = _unsafe_track_name_reason(track)
         is_custom = allow_custom and unsafe_reason is None
 
-        if track in standard or is_form_factor or is_custom:
+        if track in _STANDARD_TRACKS or is_form_factor or is_custom:
             return []
 
         hint = (
             "Track must be one of: "
-            f"{', '.join(standard)}, or <prefix>:<track> with prefix one of: "
+            f"{', '.join(_STANDARD_TRACKS)}, or <prefix>:<track> with prefix one of: "
             f"{', '.join(_FORM_FACTOR_TRACK_PREFIXES)}"
         )
         if allow_custom:
@@ -510,11 +549,11 @@ class PlayStoreClient:
         """
         errors: list[ValidationResult] = []
 
-        if title and len(title) > 30:
+        if title and len(title) > _TITLE_MAX_CHARS:
             errors.append(
                 ValidationResult(
                     field="title",
-                    message="Title must be 30 characters or less",
+                    message=f"Title must be {_TITLE_MAX_CHARS} characters or less",
                     value=f"{len(title)} characters",
                 )
             )
@@ -906,15 +945,15 @@ class PlayStoreClient:
             self._logger.exception("Failed to list track releases", error=str(e))
             raise PlayStoreClientError(f"Failed to list track releases: {e.reason}") from e
 
-        prefix = "RELEASE_LIFECYCLE_STATE_"
         return [
             TrackReleaseSummary(
                 release_name=item.get("releaseName"),
                 track=item.get("track"),
                 lifecycle_state=(
-                    item["releaseLifecycleState"].removeprefix(prefix)
-                    if item.get("releaseLifecycleState")
-                    else None
+                    (item.get("releaseLifecycleState") or "").removeprefix(
+                        _RELEASE_LIFECYCLE_PREFIX
+                    )
+                    or None
                 ),
                 active_artifacts=item.get("activeArtifacts", []),
             )
@@ -1656,22 +1695,19 @@ class PlayStoreClient:
 
         try:
             voided: list[VoidedPurchase] = []
+            query = _voided_purchases_query(
+                package_name,
+                max_results,
+                start_time_millis,
+                end_time_millis,
+                include_subscriptions,
+                include_partial_refunds,
+            )
             # voidedpurchases.list paginates via tokenPagination.nextPageToken;
             # loop until max_results collected (or the results are exhausted).
             token: str | None = None
             while len(voided) < max_results:
-                kwargs: dict[str, Any] = {"packageName": package_name, "maxResults": max_results}
-                if include_subscriptions:
-                    kwargs["type"] = 1
-                # startTime/endTime are int64 query parameters: send them as strings.
-                if start_time_millis is not None:
-                    kwargs["startTime"] = str(start_time_millis)
-                if end_time_millis is not None:
-                    kwargs["endTime"] = str(end_time_millis)
-                if include_partial_refunds:
-                    kwargs["includeQuantityBasedPartialRefund"] = True
-                if token:
-                    kwargs["token"] = token
+                kwargs = {**query, "token": token} if token else query
                 result = self._execute(service.purchases().voidedpurchases().list(**kwargs))
                 voided.extend(
                     VoidedPurchase(
@@ -1724,12 +1760,6 @@ class PlayStoreClient:
                 .get(packageName=package_name, productId=product_id, token=token)
             )
 
-            purchase_time = (
-                datetime.fromtimestamp(int(result["purchaseTimeMillis"]) / 1000, tz=UTC)
-                if result.get("purchaseTimeMillis")
-                else None
-            )
-
             return ProductPurchase(
                 package_name=package_name,
                 product_id=product_id,
@@ -1738,7 +1768,7 @@ class PlayStoreClient:
                 purchase_state=result.get("purchaseState"),
                 consumption_state=result.get("consumptionState"),
                 acknowledgement_state=result.get("acknowledgementState"),
-                purchase_time=purchase_time,
+                purchase_time=_millis_to_datetime(result.get("purchaseTimeMillis")),
                 purchase_type=result.get("purchaseType"),
                 quantity=result.get("quantity"),
                 region_code=result.get("regionCode"),

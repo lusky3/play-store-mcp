@@ -80,6 +80,27 @@ def test_list_track_releases_missing_state_stays_none():
     assert result[0].release_name is None
 
 
+@pytest.mark.parametrize(
+    ("release", "expected"),
+    [
+        # An unprefixed value passes through unchanged.
+        ({"releaseLifecycleState": "IN_REVIEW"}, "IN_REVIEW"),
+        # A prefixed value this client does not know is still stripped.
+        ({"releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_SOMETHING_NEW"}, "SOMETHING_NEW"),
+        # Missing or empty is None.
+        ({}, None),
+        ({"releaseLifecycleState": ""}, None),
+    ],
+)
+def test_list_track_releases_lifecycle_state_mapping(release: dict, expected: str | None):
+    service = MagicMock()
+    _releases_list(service).return_value.execute.return_value = {"releases": [release]}
+
+    result = _client(service).list_track_releases("com.example.app", "production")
+
+    assert result[0].lifecycle_state == expected
+
+
 def test_list_track_releases_empty():
     service = MagicMock()
     _releases_list(service).return_value.execute.return_value = {}

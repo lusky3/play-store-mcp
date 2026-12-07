@@ -882,6 +882,42 @@ class TestVoidedPurchases:
         client.list_voided_purchases("com.example.app", include_partial_refunds=True)
         assert list_mock.call_args.kwargs["includeQuantityBasedPartialRefund"] is True
 
+    def test_voided_filters_are_sent_on_every_page(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Every page request repeats the filters; only later pages add the token."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.side_effect = [
+            {
+                "voidedPurchases": [{"purchaseToken": "t1"}],
+                "tokenPagination": {"nextPageToken": "page-2"},
+            },
+            {"voidedPurchases": [{"purchaseToken": "t2"}]},
+        ]
+
+        voided = client.list_voided_purchases(
+            "com.example.app",
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+            include_partial_refunds=True,
+        )
+
+        assert [v.purchase_token for v in voided] == ["t1", "t2"]
+        filters = {
+            "packageName": "com.example.app",
+            "maxResults": 100,
+            "type": 1,
+            "startTime": "1700000000000",
+            "endTime": "1700086400000",
+            "includeQuantityBasedPartialRefund": True,
+        }
+        assert [call.kwargs for call in list_mock.call_args_list] == [
+            filters,
+            {**filters, "token": "page-2"},
+        ]
+
     def test_voided_maps_quantity_and_purchase_time(
         self,
         client: PlayStoreClient,
@@ -905,6 +941,25 @@ class TestVoidedPurchases:
         assert voided[0].voided_quantity == 2
         assert voided[0].purchase_time == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
         assert voided[0].voided_time == datetime(2023, 11, 14, 22, 15, tzinfo=UTC)
+
+    @pytest.mark.parametrize("value", ["not-a-number", "1" * 40])
+    def test_voided_malformed_time_is_none(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+        value: str,
+    ) -> None:
+        """A timestamp that is not a usable epoch-millisecond value maps to None."""
+        _mock_service.purchases.return_value.voidedpurchases.return_value.list.return_value.execute.return_value = {
+            "voidedPurchases": [
+                {"purchaseToken": "tok1", "purchaseTimeMillis": value, "voidedTimeMillis": value}
+            ]
+        }
+
+        voided = client.list_voided_purchases("com.example.app")
+
+        assert voided[0].purchase_time is None
+        assert voided[0].voided_time is None
 
     def test_voided_keeps_rows_sharing_a_purchase_token(
         self,
