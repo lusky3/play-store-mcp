@@ -16,20 +16,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`DRAFT`, `NOT_SENT_FOR_REVIEW`, `IN_REVIEW`, `APPROVED_NOT_PUBLISHED`,
   `NOT_APPROVED`, `PUBLISHED`) via `applications.tracks.releases.list`. Read-only,
   needs no edit; Google returns at most 20 releases and omits obsolete ones.
+- Opt-in safe mode for commits, `PLAY_STORE_MCP_CHANGES_IN_REVIEW=error`: every
+  edit-based commit sends `changesInReviewBehavior=ERROR_IF_IN_REVIEW`, so a
+  write is refused with `CHANGES_ALREADY_IN_REVIEW` instead of cancelling a
+  release that is already in review. The cost: while any change for the app is
+  in review, every edit-based commit is refused, including `halt_release` and
+  `update_rollout` on another track. The setting is server-wide: it is set in
+  the server's environment (restart the server to change it), it cannot be set
+  per call, and on a hosted server only the operator can set it. An
+  unrecognized value is treated as `error`, with a warning.
 
 ### Changed
-- **Breaking:** committing an edit now passes
-  `changesInReviewBehavior=ERROR_IF_IN_REVIEW`. Google's enum text is "If there
-  are changes in review, then this will return an error", so any change in
-  review for the app now blocks every edit-based commit, including ones
-  unrelated to that release: `halt_release` and `update_rollout` (even on a
-  different track), deploy, promote, listing, testers, uploads and image
-  deletes. The commit is refused with `CHANGES_ALREADY_IN_REVIEW` instead of
-  silently cancelling the release in review (Google's own default). The setting
-  is server-wide: it is read from the `PLAY_STORE_MCP_CHANGES_IN_REVIEW`
-  environment variable (changing it needs a restart), it cannot be set per
-  call, and on a hosted server only the operator can change it. Set
-  `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel` to restore the previous behavior.
+- Committing an edit now states Google's default,
+  `changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT`, explicitly. Not a
+  breaking change: behavior is unchanged unless
+  `PLAY_STORE_MCP_CHANGES_IN_REVIEW` is set.
 - Failure messages from write tools that report a result (deploys, releases,
   listings, purchases, review replies and more) and from the upload tools now
   also carry Google's machine-readable reason code when Google supplies one

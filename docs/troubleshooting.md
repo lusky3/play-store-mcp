@@ -68,17 +68,22 @@ File not found: /path/to/app.aab
 Deployment failed: ... [CHANGES_ALREADY_IN_REVIEW]
 ```
 
-The app has a change in review, and the commit (HTTP 400,
-`FAILED_PRECONDITION`) was refused. Any change in review blocks every
-edit-based commit for the app, not only a write that would cancel that release:
-`halt_release` and `update_rollout` are refused too, even on another track, as
-are deploy, promote, listing, testers, uploads and image deletes.
+This only happens when the server runs with
+`PLAY_STORE_MCP_CHANGES_IN_REVIEW=error` (an unrecognized value is treated as
+`error` too). The app has a change in review, and the commit (HTTP 400,
+`FAILED_PRECONDITION`) was refused. In this mode any change in review blocks
+every edit-based commit for the app, not only a write that would cancel that
+release: `halt_release` and `update_rollout` are refused too, even on another
+track, as are deploy, promote, listing, testers, uploads and image deletes.
+
+By default (the variable unset, or `cancel`) this error does not occur: the
+commit cancels the change in review and submits everything.
 
 !!! success "Fix"
-    This client deletes the edit when a commit fails, so nothing is half-applied:
-    re-run the tool once the review finishes. To restore the old behavior (cancel
-    the in-review release and submit the new one), set
-    `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel`. The setting is server-wide: the
+    This client deletes the edit when a commit fails, so nothing is half-applied.
+    Wait for the review to finish and re-run the tool, or run the server with
+    `PLAY_STORE_MCP_CHANGES_IN_REVIEW` unset or set to `cancel`, which cancels
+    the change in review and submits the new one. The setting is server-wide: the
     variable is set in the server's environment and applies to the whole server
     (it cannot be set per call), changing it means restarting the server with the
     new value, and on a hosted server only the operator can change it. See
