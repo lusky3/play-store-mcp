@@ -59,7 +59,7 @@ List voided purchases (refunds, chargebacks).
 |---|---|---|---|---|
 | `package_name` | string | Yes | — | App package name |
 | `max_results` | int | No | `100` | Maximum results to return |
-| `start_time_millis` | int | No | — | Only voids at or after this epoch-millisecond time. The filter applies to when Google recorded the void, which can differ from the returned `voided_time`. Google rejects values older than 30 days: the call fails with an error carrying Google's message |
+| `start_time_millis` | int | No | — | Only voids at or after this epoch-millisecond time. The filter applies to when Google recorded the void, which can differ from the returned `voided_time`. Google's API definition says it cannot be older than 30 days; the value is passed through unchanged, and any error from Google is reported with Google's message |
 | `end_time_millis` | int | No | — | Only voids at or before this epoch-millisecond time. Like `start_time_millis`, the filter applies to when Google recorded the void, which can differ from the returned `voided_time` |
 | `include_subscriptions` | bool | No | `True` | Also return subscription voids (sends `type=1`). `False` returns in-app product voids only |
 | `include_partial_refunds` | bool | No | `False` | Also return quantity-based partial refunds |

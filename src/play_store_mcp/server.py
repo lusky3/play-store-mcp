@@ -656,8 +656,9 @@ def list_voided_purchases(
         package_name: App package name
         max_results: Maximum number of results (default: 100)
         start_time_millis: Only voids at or after this epoch-millisecond time.
-            Google rejects values older than 30 days: the call fails with an
-            error carrying Google's message. This filter and end_time_millis
+            Google's API definition says it cannot be older than 30 days; the
+            value is passed through unchanged, and any error from Google is
+            reported with Google's message. This filter and end_time_millis
             apply to when Google recorded the void, which can differ from the
             returned voided_time
         end_time_millis: Only voids at or before this epoch-millisecond time

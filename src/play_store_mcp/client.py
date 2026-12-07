@@ -1678,11 +1678,12 @@ class PlayStoreClient:
         Args:
             package_name: App package name.
             max_results: Maximum results to return.
-            start_time_millis: Only voids at or after this epoch-millisecond time. Google
-                rejects values older than 30 days: the value is not clamped, and the call
-                fails with ``PlayStoreClientError`` carrying Google's message. This filter
-                and ``end_time_millis`` apply to when Google recorded the void, which can
-                differ from the returned ``voided_time``.
+            start_time_millis: Only voids at or after this epoch-millisecond time. Google's
+                API definition says it cannot be older than 30 days; the value is not
+                clamped, so any error from Google surfaces as ``PlayStoreClientError``
+                carrying Google's message. This filter and ``end_time_millis`` apply to
+                when Google recorded the void, which can differ from the returned
+                ``voided_time``.
             end_time_millis: Only voids at or before this epoch-millisecond time.
             include_subscriptions: Also return subscription voids (``type=1``). When False
                 ``type`` is omitted and Google returns in-app product voids only.

@@ -30,9 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environment variable (changing it needs a restart), it cannot be set per
   call, and on a hosted server only the operator can change it. Set
   `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel` to restore the previous behavior.
-- Failure messages from tools that commit an edit now also carry Google's
-  machine-readable reason code (for example `[CHANGES_ALREADY_IN_REVIEW]`),
-  including the upload tools. Read tools still report Google's message only.
+- Failure messages from write tools that report a result (deploys, releases,
+  listings, purchases, review replies and more) and from the upload tools now
+  also carry Google's machine-readable reason code when Google supplies one
+  (for example `[CHANGES_ALREADY_IN_REVIEW]`). Read tools still report Google's
+  message only.
 - **Behavior change:** `list_voided_purchases` now includes subscription voids
   by default, so it returns more rows than before. Subscription voids can share
   a `purchase_token`, so identify a void by its `order_id` rather than the
@@ -64,8 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behavior change under Changed). New parameters
   `include_subscriptions`, `start_time_millis`, `end_time_millis` and
   `include_partial_refunds` expose the API's filters, and results gain
-  `voided_quantity` and `purchase_time`. Google rejects `start_time_millis` older
-  than 30 days.
+  `voided_quantity` and `purchase_time`. Google's API definition says
+  `start_time_millis` cannot be older than 30 days; the value is passed through
+  unchanged.
 
 ### Dependencies
 - Raised the minimum supported `google-api-python-client` from 2.180.0 to
