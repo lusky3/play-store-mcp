@@ -21,6 +21,7 @@ Tools follow one of two conventions, depending on what they return:
 | [`deploy_app_multilang`](tools/publishing.md#deploy_app_multilang) | Deploy with multi-language release notes |
 | [`promote_release`](tools/publishing.md#promote_release) | Promote a release between tracks |
 | [`get_releases`](tools/publishing.md#get_releases) | Get release status for all tracks |
+| [`list_track_releases`](tools/publishing.md#list_track_releases) | List a track's releases with their review state |
 | [`halt_release`](tools/publishing.md#halt_release) | Halt a staged rollout |
 | [`update_rollout`](tools/publishing.md#update_rollout) | Update rollout percentage |
 | [`get_app_details`](tools/publishing.md#get_app_details) | Get app metadata |

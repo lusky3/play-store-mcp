@@ -35,6 +35,7 @@ class TestServerTools:
             "deploy_app_multilang",
             "promote_release",
             "get_releases",
+            "list_track_releases",
             "halt_release",
             "update_rollout",
             "get_app_details",

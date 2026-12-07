@@ -198,7 +198,7 @@ def _build_transforms() -> list[Any]:
     Default: the tool surface is wrapped in the experimental CodeMode transform
     (search/get_schema/execute meta-tools + sandboxed execution), which cuts
     per-request tool-list overhead. Set CODE_MODE=0 to opt out and expose the
-    classic 117-tool surface instead.
+    classic 118-tool surface instead.
     """
     if not _code_mode_enabled():
         return []
@@ -367,6 +367,27 @@ def get_releases(package_name: str) -> list[dict[str, Any]]:
 
     tracks = client.get_releases(package_name)
     return [track.model_dump() for track in tracks]
+
+
+@mcp.tool()
+def list_track_releases(package_name: str, track: str) -> list[dict[str, Any]]:
+    """List a track's releases with their review state.
+
+    Shows whether a release is DRAFT, NOT_SENT_FOR_REVIEW, IN_REVIEW,
+    APPROVED_NOT_PUBLISHED, NOT_APPROVED or PUBLISHED. Google returns at most 20
+    releases and omits obsolete ones. Read-only; needs no edit.
+
+    Args:
+        package_name: App package name
+        track: Track name (e.g. production, beta, internal)
+
+    Returns:
+        List of release summaries with name, track, lifecycle state and active artifacts
+    """
+    client = get_client_from_context()
+
+    releases = client.list_track_releases(package_name, track)
+    return [release.model_dump() for release in releases]
 
 
 @mcp.tool()
@@ -605,7 +626,9 @@ def get_subscription_status(
         purchase_token: The purchase token from the client app
 
     Returns:
-        Subscription purchase status including expiry and renewal info
+        Subscription purchase status including expiry and renewal info, the
+        subscription state, the latest order id, and the etag that
+        defer_subscription_purchase requires
     """
     client = get_client_from_context()
 
@@ -622,12 +645,30 @@ def get_subscription_status(
 def list_voided_purchases(
     package_name: str,
     max_results: int = 100,
+    start_time_millis: int | None = None,
+    end_time_millis: int | None = None,
+    include_subscriptions: bool = True,
+    include_partial_refunds: bool = False,
 ) -> list[dict[str, Any]]:
     """List voided purchases (refunds, chargebacks).
 
     Args:
         package_name: App package name
         max_results: Maximum number of results (default: 100)
+        start_time_millis: Only voids at or after this epoch-millisecond time.
+            Google's API definition says it cannot be older than 30 days; the
+            value is passed through unchanged, and any error from Google is
+            reported with Google's message. This filter and end_time_millis
+            apply to when Google recorded the void, which can differ from the
+            returned voided_time
+        end_time_millis: Only voids at or before this epoch-millisecond time
+        include_subscriptions: Also return subscription voids (default: True).
+            Subscription voids can share a purchase_token, so identify a void
+            by its order_id rather than the token
+        include_partial_refunds: Also return quantity-based partial refunds.
+            One order can then appear in several rows (one per refund), so do
+            not collapse rows on order_id alone; voided_quantity is null on the
+            refund of the final remaining quantity
 
     Returns:
         List of voided purchases with reason and timing
@@ -637,6 +678,10 @@ def list_voided_purchases(
     voided = client.list_voided_purchases(
         package_name=package_name,
         max_results=max_results,
+        start_time_millis=start_time_millis,
+        end_time_millis=end_time_millis,
+        include_subscriptions=include_subscriptions,
+        include_partial_refunds=include_partial_refunds,
     )
 
     return [v.model_dump() for v in voided]
@@ -802,7 +847,8 @@ def defer_subscription_purchase(
         package_name: App package name
         purchase_token: The purchase token from the client app
         defer_duration: Duration to defer, e.g. "604800s" for 7 days
-        etag: Current etag of the subscription purchase
+        etag: Current etag of the subscription purchase; get it from the
+            etag field returned by get_subscription_status
 
     Returns:
         Result with success status and new expiry details
@@ -2301,7 +2347,7 @@ def update_listing(
     Args:
         package_name: App package name
         language: Language code (e.g., en-US, es-ES, fr-FR)
-        title: App title (max 50 characters, optional)
+        title: App title (max 30 characters, optional)
         full_description: Full description (max 4000 characters, optional)
         short_description: Short description (max 80 characters, optional)
         video: YouTube video URL (optional)
@@ -3438,18 +3484,24 @@ def validate_package_name(package_name: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def validate_track(track: str) -> dict[str, Any]:
+def validate_track(track: str, allow_custom: bool = False) -> dict[str, Any]:
     """Validate track name before using it in deployment operations.
 
     Args:
-        track: Track name to validate (internal, alpha, beta, production)
+        track: Track name to validate. Standard tracks (internal, alpha, beta,
+            production) and form-factor tracks written <prefix>:<track> (prefix
+            one of wear, automotive, tv, android_xr, google_play_games_pc, e.g.
+            wear:production) are always valid.
+        allow_custom: Also accept any other name, for custom closed-testing
+            tracks (default False). Empty names, "." and "..", and names
+            containing "/", "?", "#", "%" or control characters stay invalid.
 
     Returns:
         Validation result with any errors found
     """
     client = get_client_from_context()
 
-    errors = client.validate_track(track)
+    errors = client.validate_track(track, allow_custom=allow_custom)
     return {
         "valid": len(errors) == 0,
         "errors": [error.model_dump() for error in errors],
@@ -3466,7 +3518,7 @@ def validate_listing_text(
     """Validate store listing text lengths before updating.
 
     Args:
-        title: App title (max 50 characters)
+        title: App title (max 30 characters)
         short_description: Short description (max 80 characters)
         full_description: Full description (max 4000 characters)
 

@@ -62,6 +62,33 @@ File not found: /path/to/app.aab
 !!! success "Fix"
     Provide the absolute path to the APK or AAB file. Relative paths may not resolve correctly in the MCP server context.
 
+### "CHANGES_ALREADY_IN_REVIEW"
+
+```
+Deployment failed: ... [CHANGES_ALREADY_IN_REVIEW]
+```
+
+This only happens when the server runs with
+`PLAY_STORE_MCP_CHANGES_IN_REVIEW=error` (an unrecognized value is treated as
+`error` too). The app has a change in review, and the commit (HTTP 400,
+`FAILED_PRECONDITION`) was refused. In this mode any change in review blocks
+every edit-based commit for the app, not only a write that would cancel that
+release: `halt_release` and `update_rollout` are refused too, even on another
+track, as are deploy, promote, listing, testers, uploads and image deletes.
+
+By default (the variable unset, or `cancel`) this error does not occur: the
+commit cancels the change in review and submits everything.
+
+!!! success "Fix"
+    This client deletes the edit when a commit fails, so nothing is half-applied.
+    Wait for the review to finish and re-run the tool, or run the server with
+    `PLAY_STORE_MCP_CHANGES_IN_REVIEW` unset or set to `cancel`, which cancels
+    the change in review and submits the new one. The setting is server-wide: the
+    variable is set in the server's environment and applies to the whole server
+    (it cannot be set per call), changing it means restarting the server with the
+    new value, and on a hosted server only the operator can change it. See
+    [Configuration](configuration.md).
+
 ### Rate Limiting (HTTP 429)
 
 The server automatically retries with exponential backoff on rate limit errors. If you're hitting limits frequently:

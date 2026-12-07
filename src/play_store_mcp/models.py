@@ -48,6 +48,23 @@ class TrackInfo(BaseModel):
     releases: list[Release] = Field(default_factory=list, description="Releases on this track")
 
 
+class TrackReleaseSummary(BaseModel):
+    """A release on a track with its review (lifecycle) state."""
+
+    release_name: str | None = Field(None, description="Release name")
+    track: str | None = Field(None, description="Track the release belongs to")
+    lifecycle_state: str | None = Field(
+        None,
+        description=(
+            "Review/lifecycle state: DRAFT, NOT_SENT_FOR_REVIEW, IN_REVIEW, "
+            "APPROVED_NOT_PUBLISHED, NOT_APPROVED or PUBLISHED"
+        ),
+    )
+    active_artifacts: list[dict[str, Any]] = Field(
+        default_factory=list, description="Artifacts (bundles/APKs) active in this release"
+    )
+
+
 class DeploymentResult(OperationResult):
     """Result of a deployment operation."""
 
@@ -111,6 +128,12 @@ class SubscriptionPurchase(BaseModel):
     subscription_id: str = Field(..., description="Subscription product ID")
     purchase_token: str = Field(..., description=_DESC_PURCHASE_TOKEN)
     order_id: str | None = Field(None, description=_DESC_ORDER_ID)
+    etag: str | None = Field(
+        None, description="Current etag; pass it to defer_subscription_purchase"
+    )
+    subscription_state: str | None = Field(
+        None, description="Subscription state, e.g. SUBSCRIPTION_STATE_ACTIVE"
+    )
     start_time: datetime | None = Field(None, description="Subscription start time")
     expiry_time: datetime | None = Field(None, description="Subscription expiry time")
     auto_renewing: bool = Field(False, description="Whether auto-renewing")
@@ -129,6 +152,8 @@ class VoidedPurchase(BaseModel):
     voided_time: datetime | None = Field(None, description="Time of voiding")
     voided_reason: int | None = Field(None, description="Reason for voiding")
     voided_source: int | None = Field(None, description="Source of voiding")
+    voided_quantity: int | None = Field(None, description="Quantity voided")
+    purchase_time: datetime | None = Field(None, description="Time of the original purchase")
 
 
 class InAppProduct(BaseModel):

@@ -243,6 +243,7 @@ Add to `.kiro/settings/mcp.json`:
 | `deploy_app_multilang` | Deploy an APK/AAB with multi-language release notes |
 | `promote_release` | Promote a release from one track to another |
 | `get_releases` | Get release status for all tracks |
+| `list_track_releases` | List a track's releases with their review state |
 | `halt_release` | Halt a staged rollout |
 | `update_rollout` | Update rollout percentage for a staged release |
 | `get_app_details` | Get app metadata (title, description, etc.) |
@@ -345,6 +346,7 @@ Add to `.kiro/settings/mcp.json`:
 | `PLAY_STORE_MCP_READ_ONLY` | Disable all write operations (deploy, promote, rollout, reply, listing/tester updates) | No (default: off) |
 | `PLAY_STORE_MCP_DOWNLOAD_DIR` | Directory that APK/AAB downloads are confined to (path-traversal / arbitrary-write protection). Downloads are always confined; defaults to the working directory when unset | No (defaults to cwd); **recommended** for network/hosted deployments — the server warns if unset |
 | `CODE_MODE` | Set to `0` to opt out of the code-mode transform and use the classic tool list | No (default: on) |
+| `PLAY_STORE_MCP_CHANGES_IN_REVIEW` | What an edit-based commit does when the app has a change in review. `cancel` (the default, Google's behavior): the commit cancels any change already in review and submits everything. With the default, a deploy or listing update while a release is in review cancels that review. `error` opts in to refusing instead: while any change is in review, every edit-based commit fails with `CHANGES_ALREADY_IN_REVIEW`, including `halt_release` and `update_rollout` on another track. Case-insensitive; an unrecognized value is treated as `error` with a warning. Server-wide: set in the server's environment (restart the server with the new value to change it), not per call | No (default: `cancel`) |
 | `PLAY_STORE_MCP_FAILURE_LOG` | Set to `1` to record failed tool calls to a JSON-lines file (see [Tool-Failure Log](#tool-failure-log)) | No (default: off) |
 | `PLAY_STORE_MCP_FAILURE_LOG_PATH` | Where the failure log is written | No (default: `$XDG_STATE_HOME/play-store-mcp/tool-failures.jsonl`) |
 
@@ -394,6 +396,10 @@ Verify the service account has been granted access in Play Console with the requ
 ### Error: "Package name not found"
 
 Ensure the app exists in Play Console and the service account has access to it.
+
+### Error: "CHANGES_ALREADY_IN_REVIEW"
+
+This only happens when the server runs with `PLAY_STORE_MCP_CHANGES_IN_REVIEW=error` (an unrecognized value is treated as `error` too). In that mode Google refuses every edit-based commit while the app has any change in review (`ERROR_IF_IN_REVIEW`), not only a write that would cancel the release in review. That includes `halt_release` and `update_rollout`, even on another track, as well as deploy, promote, listing, testers, uploads and image deletes. This client deletes the edit when a commit fails, so nothing is half-applied. To fix it, wait for the review to finish and re-run the tool, or run the server with the variable unset or set to `cancel`; the commit then cancels the change in review and submits everything. The setting is server-wide: the variable is set in the server's environment and applies to the whole server (it cannot be set per call), changing it means restarting the server with the new value, and on a hosted server only the operator can change it.
 
 ## 📄 License
 

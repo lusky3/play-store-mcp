@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -647,11 +648,11 @@ class TestSubscriptionsExtended:
     ) -> None:
         """Test successful subscription purchase fetch."""
         _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
-            "latestOrderId": "order-123",
             "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
             "lineItems": [
                 {
                     "productId": "premium",
+                    "latestSuccessfulOrderId": "order-123",
                     "autoRenewingPlan": {"autoRenewEnabled": True},
                 }
             ],
@@ -670,11 +671,11 @@ class TestSubscriptionsExtended:
     ) -> None:
         """Test subscription purchase that is not active."""
         _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
-            "latestOrderId": "order-456",
             "subscriptionState": "SUBSCRIPTION_STATE_EXPIRED",
             "lineItems": [
                 {
                     "productId": "premium",
+                    "latestSuccessfulOrderId": "order-456",
                     "autoRenewingPlan": {"autoRenewEnabled": False},
                 }
             ],
@@ -683,6 +684,73 @@ class TestSubscriptionsExtended:
         result = client.get_subscription_purchase("com.example.app", "premium", "token456")
 
         assert result.auto_renewing is False
+        assert result.order_id == "order-456"
+
+    def test_order_id_is_the_matching_line_items_latest_successful_order_id(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """The order id is read from the line item whose productId matches."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "lineItems": [
+                {"productId": "other", "latestSuccessfulOrderId": "other-order"},
+                {"productId": "premium", "latestSuccessfulOrderId": "line-order"},
+            ],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.order_id == "line-order"
+
+    def test_order_id_ignores_top_level_latest_order_id(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """A top-level latestOrderId (gone from Google's API definition) is not read."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "latestOrderId": "top-order",
+            "lineItems": [{"productId": "premium"}],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.order_id is None
+
+    def test_order_id_none_when_no_line_item_matches(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Another product's order id is not reported, but the etag is still returned."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "etag": "e1",
+            "latestOrderId": "top-order",
+            "lineItems": [{"productId": "other", "latestSuccessfulOrderId": "other-order"}],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.order_id is None
+        assert result.etag == "e1"
+
+    def test_status_returns_etag_and_state(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """The etag (needed by defer_subscription_purchase) and state are exposed."""
+        _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
+            "etag": "e1",
+            "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+            "lineItems": [{"productId": "premium"}],
+        }
+
+        result = client.get_subscription_purchase("com.example.app", "premium", "tok")
+
+        assert result.etag == "e1"
+        assert result.subscription_state == "SUBSCRIPTION_STATE_ACTIVE"
 
     def test_get_subscription_purchase_http_error(
         self,
@@ -760,6 +828,155 @@ class TestVoidedPurchases:
 
         with pytest.raises(PlayStoreClientError, match="Failed to list voided purchases"):
             client.list_voided_purchases("com.example.app")
+
+    def test_voided_default_requests_type_1(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Subscriptions are included by default (type=1); False omits the key."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.return_value = {}
+
+        client.list_voided_purchases("com.example.app")
+        assert list_mock.call_args.kwargs["type"] == 1
+
+        client.list_voided_purchases("com.example.app", include_subscriptions=False)
+        assert "type" not in list_mock.call_args.kwargs
+
+    def test_voided_time_filters_are_sent_as_strings(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """startTime/endTime are int64 query values and must be strings; None omits them."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.return_value = {}
+
+        client.list_voided_purchases(
+            "com.example.app",
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+        )
+        kwargs = list_mock.call_args.kwargs
+        assert kwargs["startTime"] == "1700000000000"
+        assert kwargs["endTime"] == "1700086400000"
+
+        client.list_voided_purchases("com.example.app")
+        kwargs = list_mock.call_args.kwargs
+        assert "startTime" not in kwargs
+        assert "endTime" not in kwargs
+
+    def test_voided_partial_refund_flag(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """includeQuantityBasedPartialRefund is only sent when requested."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.return_value = {}
+
+        client.list_voided_purchases("com.example.app")
+        assert "includeQuantityBasedPartialRefund" not in list_mock.call_args.kwargs
+
+        client.list_voided_purchases("com.example.app", include_partial_refunds=True)
+        assert list_mock.call_args.kwargs["includeQuantityBasedPartialRefund"] is True
+
+    def test_voided_filters_are_sent_on_every_page(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Every page request repeats the filters; only later pages add the token."""
+        list_mock = _mock_service.purchases.return_value.voidedpurchases.return_value.list
+        list_mock.return_value.execute.side_effect = [
+            {
+                "voidedPurchases": [{"purchaseToken": "t1"}],
+                "tokenPagination": {"nextPageToken": "page-2"},
+            },
+            {"voidedPurchases": [{"purchaseToken": "t2"}]},
+        ]
+
+        voided = client.list_voided_purchases(
+            "com.example.app",
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+            include_partial_refunds=True,
+        )
+
+        assert [v.purchase_token for v in voided] == ["t1", "t2"]
+        filters = {
+            "packageName": "com.example.app",
+            "maxResults": 100,
+            "type": 1,
+            "startTime": "1700000000000",
+            "endTime": "1700086400000",
+            "includeQuantityBasedPartialRefund": True,
+        }
+        assert [call.kwargs for call in list_mock.call_args_list] == [
+            filters,
+            {**filters, "token": "page-2"},
+        ]
+
+    def test_voided_maps_quantity_and_purchase_time(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """voidedQuantity and purchaseTimeMillis are mapped; purchase_time is UTC."""
+        _mock_service.purchases.return_value.voidedpurchases.return_value.list.return_value.execute.return_value = {
+            "voidedPurchases": [
+                {
+                    "purchaseToken": "tok1",
+                    "orderId": "order1",
+                    "voidedQuantity": 2,
+                    "purchaseTimeMillis": "1700000000000",
+                    "voidedTimeMillis": "1700000100000",
+                }
+            ]
+        }
+
+        voided = client.list_voided_purchases("com.example.app")
+
+        assert voided[0].voided_quantity == 2
+        assert voided[0].purchase_time == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
+        assert voided[0].voided_time == datetime(2023, 11, 14, 22, 15, tzinfo=UTC)
+
+    @pytest.mark.parametrize("value", ["not-a-number", "1" * 40])
+    def test_voided_malformed_time_is_none(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+        value: str,
+    ) -> None:
+        """A timestamp that is not a usable epoch-millisecond value maps to None."""
+        _mock_service.purchases.return_value.voidedpurchases.return_value.list.return_value.execute.return_value = {
+            "voidedPurchases": [
+                {"purchaseToken": "tok1", "purchaseTimeMillis": value, "voidedTimeMillis": value}
+            ]
+        }
+
+        voided = client.list_voided_purchases("com.example.app")
+
+        assert voided[0].purchase_time is None
+        assert voided[0].voided_time is None
+
+    def test_voided_keeps_rows_sharing_a_purchase_token(
+        self,
+        client: PlayStoreClient,
+        _mock_service: MagicMock,
+    ) -> None:
+        """Subscription voids can share a purchaseToken; rows must not be deduplicated."""
+        _mock_service.purchases.return_value.voidedpurchases.return_value.list.return_value.execute.return_value = {
+            "voidedPurchases": [
+                {"purchaseToken": "same", "orderId": "GPA.1"},
+                {"purchaseToken": "same", "orderId": "GPA.1..0"},
+            ]
+        }
+
+        voided = client.list_voided_purchases("com.example.app")
+
+        assert [v.order_id for v in voided] == ["GPA.1", "GPA.1..0"]
 
 
 # =========================================================================
@@ -1008,7 +1225,7 @@ class TestValidationExtended:
     def test_validate_all_listing_text_too_long(self, client: PlayStoreClient) -> None:
         """Test validating all listing text fields too long."""
         errors = client.validate_listing_text(
-            title="A" * 51,
+            title="A" * 31,
             short_description="B" * 81,
             full_description="C" * 4001,
         )
@@ -1237,9 +1454,9 @@ class TestBoundaryValues:
         body = update_call.kwargs["body"]
         assert body["releases"][0]["status"] == "completed"
 
-    def test_validate_listing_text_exactly_50_chars(self, client: PlayStoreClient) -> None:
-        """Test title at exactly 50 characters (valid)."""
-        errors = client.validate_listing_text(title="A" * 50)
+    def test_validate_listing_text_exactly_30_chars(self, client: PlayStoreClient) -> None:
+        """Test title at exactly 30 characters (valid)."""
+        errors = client.validate_listing_text(title="A" * 30)
         assert len(errors) == 0
 
     def test_validate_listing_text_exactly_80_chars(self, client: PlayStoreClient) -> None:

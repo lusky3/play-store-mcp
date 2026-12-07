@@ -68,6 +68,7 @@ from play_store_mcp.models import (
     SystemApkVariant,
     TesterInfo,
     TrackInfo,
+    TrackReleaseSummary,
     User,
     ValidationResult,
     VoidedPurchase,
@@ -93,6 +94,31 @@ _ResultT = TypeVar("_ResultT", bound=OperationResult)
 MAX_RETRIES = 3
 INITIAL_BACKOFF = 1.0  # seconds
 MAX_BACKOFF = 32.0  # seconds
+
+# Standard tracks, and the form-factor track prefixes
+# (developers.google.com/android-publisher/tracks) used as
+# "<prefix>:<standard track>", e.g. "wear:production".
+_STANDARD_TRACKS = ("internal", "alpha", "beta", "production")
+_FORM_FACTOR_TRACK_PREFIXES = ("wear", "automotive", "tv", "android_xr", "google_play_games_pc")
+
+# Package name: two or more dot-separated segments, each starting with a letter.
+# Always matched with ``fullmatch`` (``match`` with ``$`` accepts a trailing newline).
+_PACKAGE_NAME_PATTERN = re.compile(r"[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+")
+
+# Characters that change the request URL when a track name is placed in a
+# resource path (``{+parent}`` is not percent-escaped): path, query, fragment
+# and percent-escape markers, plus control characters and line separators.
+_TRACK_UNSAFE_CHARS = re.compile(r"[/?#%\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+# Play Console's app title limit, in characters.
+_TITLE_MAX_CHARS = 30
+
+# Prefix of ReleaseSummary.releaseLifecycleState values, dropped from results.
+_RELEASE_LIFECYCLE_PREFIX = "RELEASE_LIFECYCLE_STATE_"
+
+# voidedpurchases.list ``type``: 1 returns subscription voids as well as in-app
+# product voids (0, Google's default, returns in-app product voids only).
+_VOIDED_TYPE_WITH_SUBSCRIPTIONS = 1
 
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
@@ -125,8 +151,90 @@ _REVOCATION_CONTEXTS: dict[str, dict[str, dict]] = {
 }
 
 
+# Env var selecting what ``edits.commit`` does when the app has a change in
+# review. Unset, this client states Google's own default (cancel the change in
+# review and submit everything); ``error`` opts in to refusing the commit instead.
+CHANGES_IN_REVIEW_ENV = "PLAY_STORE_MCP_CHANGES_IN_REVIEW"
+_CHANGES_IN_REVIEW_DEFAULT = "CANCEL_IN_REVIEW_AND_SUBMIT"
+_CHANGES_IN_REVIEW_REFUSE = "ERROR_IF_IN_REVIEW"
+_CHANGES_IN_REVIEW_BEHAVIORS = {
+    "cancel": _CHANGES_IN_REVIEW_DEFAULT,
+    "error": _CHANGES_IN_REVIEW_REFUSE,
+}
+
+
+def changes_in_review_behavior() -> str:
+    """Resolve ``changesInReviewBehavior`` for ``edits.commit`` from the environment.
+
+    ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` unset, empty or ``cancel`` gives
+    ``CANCEL_IN_REVIEW_AND_SUBMIT``, Google's own default: a commit cancels any
+    change already in review and submits everything. ``error`` opts in to the
+    safe mode, ``ERROR_IF_IN_REVIEW``: while any change for the app is in review,
+    every edit-based commit is refused. Case-insensitive, surrounding whitespace
+    ignored. Process-wide, not per call.
+
+    Any other value also gives ``ERROR_IF_IN_REVIEW``, with a warning each time
+    it is resolved. The only reason to set the variable is to opt in to the safe
+    mode, so a typo must fail to the non-destructive choice rather than silently
+    cancel a review.
+    """
+    raw = os.environ.get(CHANGES_IN_REVIEW_ENV, "")
+    value = raw.strip().lower()
+    if not value:
+        return _CHANGES_IN_REVIEW_DEFAULT
+    behavior = _CHANGES_IN_REVIEW_BEHAVIORS.get(value)
+    if behavior is None:
+        logger.warning(
+            "Unrecognized changes-in-review setting; refusing commits while a change is in review",
+            env=CHANGES_IN_REVIEW_ENV,
+            value=raw,
+            using=_CHANGES_IN_REVIEW_REFUSE,
+        )
+        return _CHANGES_IN_REVIEW_REFUSE
+    return behavior
+
+
 class PlayStoreClientError(Exception):
     """Base exception for Play Store client errors."""
+
+
+def _http_error_reason(error: HttpError) -> str:
+    """Google's message for an HttpError, plus any machine-readable reason codes.
+
+    ``HttpError.reason`` is only the error's ``message``; a code such as
+    ``CHANGES_ALREADY_IN_REVIEW`` lives in ``error.details[].reason`` (a
+    ``google.rpc.ErrorInfo`` entry) and would otherwise be dropped from the
+    caller-facing message. Only ErrorInfo entries are used, so the legacy
+    ``error.errors[].reason`` codes (``forbidden``, ``notFound``) leave the
+    message unchanged.
+    """
+    reason = error.reason
+    details = error.error_details if isinstance(error.error_details, list) else []
+    codes = [code for code in map(_error_info_code, details) if code and code not in reason]
+    return f"{reason} [{', '.join(codes)}]" if codes else reason
+
+
+def _error_info_code(detail: Any) -> str | None:
+    """The non-empty ``reason`` of a ``google.rpc.ErrorInfo`` detail, else None."""
+    if not isinstance(detail, dict) or not str(detail.get("@type", "")).endswith("ErrorInfo"):
+        return None
+    code = detail.get("reason")
+    return code if isinstance(code, str) and code else None
+
+
+def _unsafe_track_name_reason(track: str) -> str | None:
+    """Why ``track`` cannot be used as a track name in a request path, or None.
+
+    Custom closed-testing track names are free-form (spaces, colons, dashes,
+    unicode letters), so this only rejects what would alter the request URL.
+    """
+    if not track.strip():
+        return "must not be empty"
+    if track in {".", ".."}:
+        return "must not be '.' or '..'"
+    if _TRACK_UNSAFE_CHARS.search(track):
+        return "must not contain '/', '?', '#', '%' or control characters"
+    return None
 
 
 def _parse_timestamp(value: dict[str, Any] | None) -> datetime | None:
@@ -143,6 +251,19 @@ def _parse_timestamp(value: dict[str, Any] | None) -> datetime | None:
         return None
 
 
+def _millis_to_datetime(value: str | int | None) -> datetime | None:
+    """Convert an epoch-milliseconds value (int64 JSON strings included) to UTC.
+
+    Returns None for a missing, malformed or out-of-range value.
+    """
+    if not value:
+        return None
+    try:
+        return datetime.fromtimestamp(int(value) / 1000, tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def _parse_rfc3339(value: str | None) -> datetime | None:
     """Parse an RFC3339 timestamp string (e.g. "2024-10-02T15:01:23Z") to datetime.
 
@@ -155,6 +276,28 @@ def _parse_rfc3339(value: str | None) -> datetime | None:
         return datetime.fromisoformat(value)
     except (TypeError, ValueError):
         return None
+
+
+def _voided_purchases_query(
+    package_name: str,
+    max_results: int,
+    start_time_millis: int | None,
+    end_time_millis: int | None,
+    include_subscriptions: bool,
+    include_partial_refunds: bool,
+) -> dict[str, Any]:
+    """Build the voidedpurchases.list parameters that are the same for every page."""
+    query: dict[str, Any] = {"packageName": package_name, "maxResults": max_results}
+    if include_subscriptions:
+        query["type"] = _VOIDED_TYPE_WITH_SUBSCRIPTIONS
+    # startTime/endTime are int64 query parameters: send them as strings.
+    if start_time_millis is not None:
+        query["startTime"] = str(start_time_millis)
+    if end_time_millis is not None:
+        query["endTime"] = str(end_time_millis)
+    if include_partial_refunds:
+        query["includeQuantityBasedPartialRefund"] = True
+    return query
 
 
 def _parse_review(review_data: dict[str, Any]) -> Review | None:
@@ -350,39 +493,51 @@ class PlayStoreClient:
             )
 
         # Check for invalid characters
-        if not re.match(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", package_name):
+        if not _PACKAGE_NAME_PATTERN.fullmatch(package_name):
             errors.append(
                 ValidationResult(
                     field="package_name",
-                    message="Package name must start with lowercase letter and contain only lowercase letters, numbers, underscores, and dots",
+                    message="Package name segments must start with a letter and contain only letters, numbers, underscores, and dots",
                     value=package_name,
                 )
             )
 
         return errors
 
-    def validate_track(self, track: str) -> list[ValidationResult]:
+    def validate_track(self, track: str, allow_custom: bool = False) -> list[ValidationResult]:
         """Validate track name.
+
+        Standard tracks (internal, alpha, beta, production) and form-factor
+        tracks written ``<prefix>:<standard track>`` (e.g. ``wear:production``)
+        are always valid. Closed-testing tracks can have custom names, which are
+        only accepted when ``allow_custom`` is True and the name is safe to put
+        in a request path (see ``_unsafe_track_name_reason``).
 
         Args:
             track: Track name to validate.
+            allow_custom: Accept any other usable name (custom closed track).
 
         Returns:
             List of validation errors (empty if valid).
         """
-        errors: list[ValidationResult] = []
-        valid_tracks = ["internal", "alpha", "beta", "production"]
+        prefix, _, base = track.partition(":")
+        is_form_factor = prefix in _FORM_FACTOR_TRACK_PREFIXES and base in _STANDARD_TRACKS
+        unsafe_reason = _unsafe_track_name_reason(track)
+        is_custom = allow_custom and unsafe_reason is None
 
-        if track not in valid_tracks:
-            errors.append(
-                ValidationResult(
-                    field="track",
-                    message=f"Track must be one of: {', '.join(valid_tracks)}",
-                    value=track,
-                )
-            )
+        if track in _STANDARD_TRACKS or is_form_factor or is_custom:
+            return []
 
-        return errors
+        hint = (
+            "Track must be one of: "
+            f"{', '.join(_STANDARD_TRACKS)}, or <prefix>:<track> with prefix one of: "
+            f"{', '.join(_FORM_FACTOR_TRACK_PREFIXES)}"
+        )
+        if allow_custom:
+            hint += f"; a custom track name {unsafe_reason}"
+        else:
+            hint += " (pass allow_custom=true for a custom closed-testing track name)"
+        return [ValidationResult(field="track", message=hint, value=track)]
 
     def validate_listing_text(
         self,
@@ -393,7 +548,7 @@ class PlayStoreClient:
         """Validate store listing text lengths.
 
         Args:
-            title: App title (max 50 chars).
+            title: App title (max 30 chars).
             short_description: Short description (max 80 chars).
             full_description: Full description (max 4000 chars).
 
@@ -402,11 +557,11 @@ class PlayStoreClient:
         """
         errors: list[ValidationResult] = []
 
-        if title and len(title) > 50:
+        if title and len(title) > _TITLE_MAX_CHARS:
             errors.append(
                 ValidationResult(
                     field="title",
-                    message="Title must be 50 characters or less",
+                    message=f"Title must be {_TITLE_MAX_CHARS} characters or less",
                     value=f"{len(title)} characters",
                 )
             )
@@ -608,12 +763,24 @@ class PlayStoreClient:
     def _commit_edit(self, package_name: str, edit_id: str) -> None:
         """Commit an edit.
 
+        ``changesInReviewBehavior`` is always sent explicitly and follows
+        ``PLAY_STORE_MCP_CHANGES_IN_REVIEW`` (see ``changes_in_review_behavior``).
+        By default the commit cancels any change the app has in review and
+        submits everything (Google's own default); with the variable set to
+        ``error`` the commit is rejected instead, whatever the edit changes.
+
         Args:
             package_name: App package name.
             edit_id: Edit ID to commit.
         """
         service = self._get_service()
-        self._execute(service.edits().commit(packageName=package_name, editId=edit_id))
+        self._execute(
+            service.edits().commit(
+                packageName=package_name,
+                editId=edit_id,
+                changesInReviewBehavior=changes_in_review_behavior(),
+            )
+        )
         self._logger.debug("Committed edit", package_name=package_name, edit_id=edit_id)
 
     def _delete_edit(self, package_name: str, edit_id: str) -> None:
@@ -671,7 +838,7 @@ class PlayStoreClient:
         Returns:
             result_cls(success=False, message=..., error=str(error), **extra_fields).
         """
-        reason = error.reason if isinstance(error, HttpError) else str(error)
+        reason = _http_error_reason(error) if isinstance(error, HttpError) else str(error)
         self._logger.exception(context, error=str(error))
         if edit_id is not None and package_name is not None:
             self._delete_edit(package_name, edit_id)
@@ -740,6 +907,67 @@ class PlayStoreClient:
             raise PlayStoreClientError(f"Failed to fetch releases: {e.reason}") from e
         finally:
             self._delete_edit(package_name, edit_id)
+
+    def list_track_releases(self, package_name: str, track: str) -> list[TrackReleaseSummary]:
+        """List a track's releases with their review (lifecycle) state.
+
+        Wraps ``applications.tracks.releases.list``. Google returns at most 20
+        releases and omits obsolete ones. Unlike ``get_releases`` this needs no
+        edit and reports whether a release is in review, approved or rejected.
+
+        Args:
+            package_name: App package name.
+            track: Track name (e.g. ``production``, ``wear:production`` or a
+                custom closed-testing track name).
+
+        Returns:
+            Release summaries; ``lifecycle_state`` is Google's
+            ``releaseLifecycleState`` without the ``RELEASE_LIFECYCLE_STATE_``
+            prefix (DRAFT, NOT_SENT_FOR_REVIEW, IN_REVIEW, APPROVED_NOT_PUBLISHED,
+            NOT_APPROVED, PUBLISHED).
+
+        Raises:
+            PlayStoreClientError: If ``package_name`` is not a valid package
+                name, if ``track`` is empty, ``.``/``..`` or contains ``/``,
+                ``?``, ``#``, ``%`` or a control character (both are placed
+                unescaped in the resource path), or if the API call fails.
+        """
+        if not _PACKAGE_NAME_PATTERN.fullmatch(package_name):
+            raise PlayStoreClientError(
+                f"Invalid package name {package_name!r}: expected dot-separated segments "
+                "that start with a letter (e.g. com.example.app)"
+            )
+        unsafe_reason = _unsafe_track_name_reason(track)
+        if unsafe_reason:
+            raise PlayStoreClientError(f"Invalid track name {track!r}: {unsafe_reason}")
+        self._logger.info("Listing track releases", package_name=package_name, track=track)
+        service = self._get_service()
+
+        try:
+            result = self._execute(
+                service.applications()
+                .tracks()
+                .releases()
+                .list(parent=f"applications/{package_name}/tracks/{track}")
+            )
+        except HttpError as e:
+            self._logger.exception("Failed to list track releases", error=str(e))
+            raise PlayStoreClientError(f"Failed to list track releases: {e.reason}") from e
+
+        return [
+            TrackReleaseSummary(
+                release_name=item.get("releaseName"),
+                track=item.get("track"),
+                lifecycle_state=(
+                    (item.get("releaseLifecycleState") or "").removeprefix(
+                        _RELEASE_LIFECYCLE_PREFIX
+                    )
+                    or None
+                ),
+                active_artifacts=item.get("activeArtifacts", []),
+            )
+            for item in result.get("releases", [])
+        ]
 
     @staticmethod
     def _build_release_body(
@@ -1421,27 +1649,24 @@ class PlayStoreClient:
                 for item in line_items
             )
 
-            # Expiry is per line item; use the one for this subscription. If no
-            # line item matches, the purchase isn't for this subscription id, so
-            # leave expiry unset rather than reporting another product's expiry
-            # (keeps it consistent with auto_renewing above).
-            expiry_raw = next(
-                (
-                    item.get("expiryTime")
-                    for item in line_items
-                    if item.get("productId") == subscription_id
-                ),
-                None,
+            # Expiry and order id are per line item; use the one for this
+            # subscription. If no line item matches, the purchase isn't for this
+            # subscription id, so leave both unset rather than reporting another
+            # product's values (keeps them consistent with auto_renewing above).
+            item: dict[str, Any] = next(
+                (i for i in line_items if i.get("productId") == subscription_id), {}
             )
 
             return SubscriptionPurchase(
                 package_name=package_name,
                 subscription_id=subscription_id,
                 purchase_token=token,
-                order_id=result.get("latestOrderId"),
+                order_id=item.get("latestSuccessfulOrderId"),
+                etag=result.get("etag"),
+                subscription_state=result.get("subscriptionState"),
                 auto_renewing=auto_renewing,
                 start_time=_parse_rfc3339(result.get("startTime")),
-                expiry_time=_parse_rfc3339(expiry_raw),
+                expiry_time=_parse_rfc3339(item.get("expiryTime")),
             )
 
         except HttpError as e:
@@ -1452,12 +1677,31 @@ class PlayStoreClient:
         self,
         package_name: str,
         max_results: int = 100,
+        start_time_millis: int | None = None,
+        end_time_millis: int | None = None,
+        include_subscriptions: bool = True,
+        include_partial_refunds: bool = False,
     ) -> list[VoidedPurchase]:
         """List voided purchases.
 
         Args:
             package_name: App package name.
             max_results: Maximum results to return.
+            start_time_millis: Only voids at or after this epoch-millisecond time. Google's
+                API definition says it cannot be older than 30 days; the value is not
+                clamped, so any error from Google surfaces as ``PlayStoreClientError``
+                carrying Google's message. This filter and ``end_time_millis`` apply to
+                when Google recorded the void, which can differ from the returned
+                ``voided_time``.
+            end_time_millis: Only voids at or before this epoch-millisecond time.
+            include_subscriptions: Also return subscription voids (``type=1``). When False
+                ``type`` is omitted and Google returns in-app product voids only.
+                Subscription voids can share a ``purchase_token``, so identify a void by
+                its ``order_id`` rather than the token.
+            include_partial_refunds: Also return quantity-based partial refunds. One order
+                can then appear in several rows (one per refund), so do not collapse rows
+                on ``order_id`` alone; ``voided_quantity`` is None on the refund of the
+                final remaining quantity.
 
         Returns:
             List of voided purchases.
@@ -1467,13 +1711,19 @@ class PlayStoreClient:
 
         try:
             voided: list[VoidedPurchase] = []
+            query = _voided_purchases_query(
+                package_name,
+                max_results,
+                start_time_millis,
+                end_time_millis,
+                include_subscriptions,
+                include_partial_refunds,
+            )
             # voidedpurchases.list paginates via tokenPagination.nextPageToken;
             # loop until max_results collected (or the results are exhausted).
             token: str | None = None
             while len(voided) < max_results:
-                kwargs: dict[str, Any] = {"packageName": package_name, "maxResults": max_results}
-                if token:
-                    kwargs["token"] = token
+                kwargs = {**query, "token": token} if token else query
                 result = self._execute(service.purchases().voidedpurchases().list(**kwargs))
                 voided.extend(
                     VoidedPurchase(
@@ -1482,11 +1732,9 @@ class PlayStoreClient:
                         order_id=purchase.get("orderId"),
                         voided_reason=purchase.get("voidedReason"),
                         voided_source=purchase.get("voidedSource"),
-                        voided_time=datetime.fromtimestamp(
-                            int(purchase.get("voidedTimeMillis")) / 1000, tz=UTC
-                        )
-                        if purchase.get("voidedTimeMillis")
-                        else None,
+                        voided_quantity=purchase.get("voidedQuantity"),
+                        purchase_time=_millis_to_datetime(purchase.get("purchaseTimeMillis")),
+                        voided_time=_millis_to_datetime(purchase.get("voidedTimeMillis")),
                     )
                     for purchase in result.get("voidedPurchases", [])
                 )
@@ -1528,12 +1776,6 @@ class PlayStoreClient:
                 .get(packageName=package_name, productId=product_id, token=token)
             )
 
-            purchase_time = (
-                datetime.fromtimestamp(int(result["purchaseTimeMillis"]) / 1000, tz=UTC)
-                if result.get("purchaseTimeMillis")
-                else None
-            )
-
             return ProductPurchase(
                 package_name=package_name,
                 product_id=product_id,
@@ -1542,7 +1784,7 @@ class PlayStoreClient:
                 purchase_state=result.get("purchaseState"),
                 consumption_state=result.get("consumptionState"),
                 acknowledgement_state=result.get("acknowledgementState"),
-                purchase_time=purchase_time,
+                purchase_time=_millis_to_datetime(result.get("purchaseTimeMillis")),
                 purchase_type=result.get("purchaseType"),
                 quantity=result.get("quantity"),
                 region_code=result.get("regionCode"),
@@ -4117,7 +4359,7 @@ class PlayStoreClient:
         Args:
             package_name: App package name.
             language: Language code (e.g., en-US, es-ES).
-            title: App title (max 50 characters).
+            title: App title (max 30 characters).
             full_description: Full description (max 4000 characters).
             short_description: Short description (max 80 characters).
             video: YouTube video URL.
@@ -4564,7 +4806,7 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload APK", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload APK: {e.reason}") from e
+            raise PlayStoreClientError(f"Failed to upload APK: {_http_error_reason(e)}") from e
         except Exception as e:
             self._logger.exception("Failed to upload APK", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -4605,7 +4847,7 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload bundle", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload bundle: {e.reason}") from e
+            raise PlayStoreClientError(f"Failed to upload bundle: {_http_error_reason(e)}") from e
         except Exception as e:
             self._logger.exception("Failed to upload bundle", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -4661,7 +4903,9 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload deobfuscation file", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload deobfuscation file: {e.reason}") from e
+            raise PlayStoreClientError(
+                f"Failed to upload deobfuscation file: {_http_error_reason(e)}"
+            ) from e
         except Exception as e:
             self._logger.exception("Failed to upload deobfuscation file", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -4718,7 +4962,9 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload expansion file", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload expansion file: {e.reason}") from e
+            raise PlayStoreClientError(
+                f"Failed to upload expansion file: {_http_error_reason(e)}"
+            ) from e
         except Exception as e:
             self._logger.exception("Failed to upload expansion file", error=str(e))
             self._delete_edit(package_name, edit_id)
@@ -4840,7 +5086,7 @@ class PlayStoreClient:
         except HttpError as e:
             self._logger.exception("Failed to upload image", error=str(e))
             self._delete_edit(package_name, edit_id)
-            raise PlayStoreClientError(f"Failed to upload image: {e.reason}") from e
+            raise PlayStoreClientError(f"Failed to upload image: {_http_error_reason(e)}") from e
         except Exception as e:
             self._logger.exception("Failed to upload image", error=str(e))
             self._delete_edit(package_name, edit_id)

@@ -37,7 +37,9 @@ Check the status of a specific subscription purchase.
 | `subscription_id` | string | Yes | Subscription product ID |
 | `purchase_token` | string | Yes | Purchase token from the client app |
 
-Returns: `order_id`, `start_time`, `expiry_time`, `auto_renewing`, `cancel_reason`, `payment_state`, `price_currency`, `price_amount_micros`
+Returns: `order_id`, `etag`, `subscription_state`, `start_time`, `expiry_time`, `auto_renewing`, `cancel_reason`, `payment_state`, `price_currency`, `price_amount_micros`
+
+`etag` is the value [`defer_subscription_purchase`](#defer_subscription_purchase) requires. `subscription_state` is Google's state, for example `SUBSCRIPTION_STATE_ACTIVE`. `order_id` is the matching line item's `latestSuccessfulOrderId`, and is `null` when no line item matches `subscription_id` (the top-level `latestOrderId` is no longer in Google's published API definition and is not read). `cancel_reason`, `payment_state` and the `price_*` fields come from the legacy v1 model and are not populated by the v2 API.
 
 ```python
 get_subscription_status(
@@ -57,8 +59,14 @@ List voided purchases (refunds, chargebacks).
 |---|---|---|---|---|
 | `package_name` | string | Yes | — | App package name |
 | `max_results` | int | No | `100` | Maximum results to return |
+| `start_time_millis` | int | No | — | Only voids at or after this epoch-millisecond time. The filter applies to when Google recorded the void, which can differ from the returned `voided_time`. Google's API definition says it cannot be older than 30 days; the value is passed through unchanged, and any error from Google is reported with Google's message |
+| `end_time_millis` | int | No | — | Only voids at or before this epoch-millisecond time. Like `start_time_millis`, the filter applies to when Google recorded the void, which can differ from the returned `voided_time` |
+| `include_subscriptions` | bool | No | `True` | Also return subscription voids (sends `type=1`). `False` returns in-app product voids only |
+| `include_partial_refunds` | bool | No | `False` | Also return quantity-based partial refunds |
 
-Each voided purchase includes: `purchase_token`, `order_id`, `voided_time`, `voided_reason`, `voided_source`
+Each voided purchase includes: `purchase_token`, `order_id`, `purchase_time`, `voided_time`, `voided_quantity`, `voided_reason`, `voided_source`
+
+Subscription voids can share a `purchase_token`, so identify a void by its `order_id` rather than the token. With `include_partial_refunds=true` one order can appear in several rows (one per refund), so do not collapse rows on `order_id` alone; `voided_quantity` is absent (`null`) on the refund of the final remaining quantity.
 
 ```python
 list_voided_purchases("com.example.myapp", max_results=50)
@@ -1139,7 +1147,7 @@ Defer a subscription's next renewal. **Write.**
 | `package_name` | string | Yes | App package name |
 | `purchase_token` | string | Yes | Purchase token |
 | `defer_duration` | string | Yes | Duration, e.g. `604800s` (7 days) |
-| `etag` | string | Yes | Current etag of the subscription purchase |
+| `etag` | string | Yes | Current etag of the subscription purchase, from `get_subscription_status` |
 
 ### revoke_subscription_purchase
 

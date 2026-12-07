@@ -239,7 +239,11 @@ def test_upload_image_success_png(monkeypatch):
         media_body=fake_media,
     )
     # Write pattern: edit committed, not abandoned.
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
     _edits(service).delete.assert_not_called()
 
 
@@ -261,7 +265,11 @@ def test_upload_image_jpeg_mimetype_and_missing_image(monkeypatch):
     media_ctor.assert_called_once_with(
         "/data/assets/banner.jpg", mimetype="image/jpeg", resumable=True
     )
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
 
 
 def test_upload_image_http_error_abandons_edit(monkeypatch):
@@ -302,7 +310,11 @@ def test_delete_image_success():
         imageType="phoneScreenshots",
         imageId="img-1",
     )
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
     _edits(service).delete.assert_not_called()
 
 
@@ -344,7 +356,11 @@ def test_delete_all_images_success():
         language="en-US",
         imageType="phoneScreenshots",
     )
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
     _edits(service).delete.assert_not_called()
 
 
@@ -357,7 +373,11 @@ def test_delete_all_images_empty_response():
     result = client.delete_all_images("com.example.app", "en-US", "icon")
 
     assert result.deleted_count == 0
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
 
 
 def test_delete_all_images_http_error_abandons_edit():

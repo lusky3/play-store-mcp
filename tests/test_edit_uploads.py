@@ -203,7 +203,11 @@ def test_upload_apk_success(monkeypatch):
         packageName="com.example.app", editId="edit-123", media_body=fake_media
     )
     # Write pattern: edit committed, not abandoned.
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
     _edits(service).delete.assert_not_called()
 
 
@@ -253,7 +257,11 @@ def test_upload_bundle_success(monkeypatch):
     _edits(service).bundles.return_value.upload.assert_called_once_with(
         packageName="com.example.app", editId="edit-123", media_body=fake_media
     )
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
     _edits(service).delete.assert_not_called()
 
 
@@ -306,7 +314,11 @@ def test_upload_deobfuscation_file_success(monkeypatch):
         deobfuscationFileType="proguard",
         media_body=fake_media,
     )
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
     _edits(service).delete.assert_not_called()
 
 
@@ -381,7 +393,11 @@ def test_upload_expansion_file_success(monkeypatch):
         expansionFileType="main",
         media_body=fake_media,
     )
-    _edits(service).commit.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+    _edits(service).commit.assert_called_once_with(
+        packageName="com.example.app",
+        editId="edit-123",
+        changesInReviewBehavior="CANCEL_IN_REVIEW_AND_SUBMIT",
+    )
     _edits(service).delete.assert_not_called()
 
 

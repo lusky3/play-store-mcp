@@ -60,7 +60,7 @@ from play_store_mcp.server import (
 
 
 def test_server_uses_fastmcp_and_registers_all_tools() -> None:
-    """The server is built on the standalone fastmcp package with all 117 tools.
+    """The server is built on the standalone fastmcp package with all 118 tools.
 
     Depends on conftest.py pinning CODE_MODE=0 for the test process, since
     `server.mcp` is a module-level singleton built once at import time and
@@ -74,7 +74,7 @@ def test_server_uses_fastmcp_and_registers_all_tools() -> None:
 
     assert isinstance(server.mcp, fastmcp.FastMCP)
     tools = asyncio.run(server.mcp.list_tools())  # Sequence[Tool]
-    assert len(tools) == 117
+    assert len(tools) == 118
 
 
 @pytest.fixture
@@ -501,8 +501,34 @@ class TestSubscriptionTools:
         mock_client.list_voided_purchases.assert_called_once_with(
             package_name="com.example.app",
             max_results=100,
+            start_time_millis=None,
+            end_time_millis=None,
+            include_subscriptions=True,
+            include_partial_refunds=False,
         )
         assert len(result) == 1
+
+    def test_list_voided_purchases_tool_passes_new_params(self, mock_client: MagicMock) -> None:
+        """The tool forwards the time filters and the subscription/partial flags."""
+        mock_client.list_voided_purchases.return_value = []
+
+        list_voided_purchases(
+            "com.example.app",
+            max_results=5,
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+            include_subscriptions=False,
+            include_partial_refunds=True,
+        )
+
+        mock_client.list_voided_purchases.assert_called_once_with(
+            package_name="com.example.app",
+            max_results=5,
+            start_time_millis=1700000000000,
+            end_time_millis=1700086400000,
+            include_subscriptions=False,
+            include_partial_refunds=True,
+        )
 
 
 # =========================================================================
@@ -714,7 +740,16 @@ class TestValidationTools:
 
         result = validate_track("production")
 
-        mock_client.validate_track.assert_called_once_with("production")
+        mock_client.validate_track.assert_called_once_with("production", allow_custom=False)
+        assert result["valid"] is True
+
+    def test_validate_track_tool_forwards_allow_custom(self, mock_client: MagicMock) -> None:
+        """allow_custom is passed through to the client validator."""
+        mock_client.validate_track.return_value = []
+
+        result = validate_track("My Closed Track", allow_custom=True)
+
+        mock_client.validate_track.assert_called_once_with("My Closed Track", allow_custom=True)
         assert result["valid"] is True
 
     def test_validate_listing_text(self, mock_client: MagicMock) -> None:

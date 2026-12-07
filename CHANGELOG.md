@@ -11,8 +11,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `list_track_releases` tool: lists a track's releases with their review state
+  (`DRAFT`, `NOT_SENT_FOR_REVIEW`, `IN_REVIEW`, `APPROVED_NOT_PUBLISHED`,
+  `NOT_APPROVED`, `PUBLISHED`) via `applications.tracks.releases.list`. Read-only,
+  needs no edit; Google returns at most 20 releases and omits obsolete ones.
+- Opt-in safe mode for commits, `PLAY_STORE_MCP_CHANGES_IN_REVIEW=error`: every
+  edit-based commit sends `changesInReviewBehavior=ERROR_IF_IN_REVIEW`, so a
+  write is refused with `CHANGES_ALREADY_IN_REVIEW` instead of cancelling a
+  release that is already in review. The cost: while any change for the app is
+  in review, every edit-based commit is refused, including `halt_release` and
+  `update_rollout` on another track. The setting is server-wide: it is set in
+  the server's environment (restart the server to change it), it cannot be set
+  per call, and on a hosted server only the operator can set it. An
+  unrecognized value is treated as `error`, with a warning.
+
+### Changed
+- Committing an edit now states Google's default,
+  `changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT`, explicitly. Not a
+  breaking change: behavior is unchanged unless
+  `PLAY_STORE_MCP_CHANGES_IN_REVIEW` is set.
+- Failure messages from write tools that report a result (deploys, releases,
+  listings, purchases, review replies and more) and from the upload tools now
+  also carry Google's machine-readable reason code when Google supplies one
+  (for example `[CHANGES_ALREADY_IN_REVIEW]`). Read tools still report Google's
+  message only.
+- **Behavior change:** `list_voided_purchases` now includes subscription voids
+  by default, so it returns more rows than before. Subscription voids can share
+  a `purchase_token`, so identify a void by its `order_id` rather than the
+  token. With `include_partial_refunds=true` one order can appear in several
+  rows (one per refund), so do not collapse rows on `order_id` alone;
+  `voided_quantity` is absent (`null`) on the refund of the final remaining
+  quantity. Set `include_subscriptions=false` to restore the previous
+  in-app-products-only result.
+
+### Fixed
+- The `validate_package_name`, `validate_track` and `validate_listing_text` tools
+  now match Play's current rules: package-name segments may contain upper-case
+  letters, the app title limit is 30 characters (was 50), and
+  `validate_track` accepts form-factor tracks (`wear:`, `automotive:`, `tv:`,
+  `android_xr:`, `google_play_games_pc:` plus a standard track) and, with the
+  new `allow_custom=true` option, custom closed-testing track names.
+  `validate_package_name` no longer accepts a trailing newline, and custom track
+  names containing `/`, `?`, `#`, `%` or control characters are rejected (by
+  `validate_track` and by `list_track_releases`, which also validates the
+  package name). These validators are advisory and do not gate deploys or
+  listing updates.
+- `get_subscription_status` now returns the purchase `etag` (which
+  `defer_subscription_purchase` requires but nothing exposed) and the
+  `subscription_state`. `order_id` now comes from the matching line item's
+  `latestSuccessfulOrderId` (the top-level `latestOrderId` is no longer in
+  Google's published API definition).
+- `list_voided_purchases` sent no `type`, so Google returned in-app product
+  voids only; subscription voids are now included by default (see the
+  behavior change under Changed). New parameters
+  `include_subscriptions`, `start_time_millis`, `end_time_millis` and
+  `include_partial_refunds` expose the API's filters, and results gain
+  `voided_quantity` and `purchase_time`. Google's API definition says
+  `start_time_millis` cannot be older than 30 days; the value is passed through
+  unchanged.
+
+### Dependencies
+- Raised the minimum supported `google-api-python-client` from 2.180.0 to
+  2.203.0. The previous floor allowed releases whose bundled API definition
+  lacks `changesInReviewBehavior` on `edits.commit` and
+  `applications.tracks.releases` (verified for 2.188.0 and earlier), where every
+  edit-based write would fail with `TypeError: Got an unexpected keyword
+  argument` and `list_track_releases` with an `AttributeError`. The floor is now
+  the version this release is tested against.
+- Bumped `google-api-python-client` 2.201.0 → 2.203.0, whose bundled Android
+  Publisher definition (revision 20261117) adds the `subscriptionsv2` offer
+  targeting and plan transition methods. A new test checks every API call in
+  `client.py` against that bundled definition, so a call to a missing or
+  deprecated method fails CI.
+
 ### Planned
-- Consolidate and reduce the MCP tool surface (now 117 tools) by grouping
+- Consolidate and reduce the MCP tool surface (now 118 tools) by grouping
   related operations, to lower per-request tool-list overhead — with no planned
   loss of functionality.
 

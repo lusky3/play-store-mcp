@@ -266,10 +266,10 @@ class TestGetSubscriptionPurchase:
         """The line item whose productId matches supplies expiry + auto-renew."""
         self._get_mock(_mock_service).return_value.execute.return_value = {
             "startTime": "2024-10-02T15:01:23Z",
-            "latestOrderId": "order-9",
             "lineItems": [
                 {
                     "productId": "sub_premium",
+                    "latestSuccessfulOrderId": "order-9",
                     "expiryTime": "2025-01-01T00:00:00Z",
                     "autoRenewingPlan": {"autoRenewEnabled": True},
                 }
