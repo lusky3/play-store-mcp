@@ -130,7 +130,7 @@ List a track's releases with their review state. Read-only and needs no edit, un
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `package_name` | string | Yes | App package name |
-| `track` | string | Yes | Track name (e.g. `production`); must not contain `/` |
+| `track` | string | Yes | Track name (e.g. `production`, `wear:production` or a custom closed-testing track name); must not be empty, `.` or `..`, or contain `/`, `?`, `#`, `%` or control characters |
 
 Returns a list of release summaries: `release_name`, `track`, `lifecycle_state` and `active_artifacts`. `lifecycle_state` is one of `DRAFT`, `NOT_SENT_FOR_REVIEW`, `IN_REVIEW`, `APPROVED_NOT_PUBLISHED`, `NOT_APPROVED` or `PUBLISHED`.
 

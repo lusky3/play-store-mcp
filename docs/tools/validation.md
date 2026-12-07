@@ -42,12 +42,13 @@ Validate that a track name is valid.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `track` | string | Yes | Track name to validate |
-| `allow_custom` | boolean | No | Also accept any other non-empty name (custom closed-testing track). Default `false` |
+| `allow_custom` | boolean | No | Also accept any other usable name (custom closed-testing track). Default `false` |
 
 Always valid: `internal`, `alpha`, `beta`, `production`, and form-factor tracks written
 `<prefix>:<track>` where the prefix is one of `wear`, `automotive`, `tv`, `android_xr`,
 `google_play_games_pc` (for example `wear:production`). Closed-testing tracks can have custom
-names, which are only valid with `allow_custom=true`. Empty names are never valid.
+names, which are only valid with `allow_custom=true`. Empty names, `.`, `..` and names
+containing `/`, `?`, `#`, `%` or control characters are never valid.
 
 ```python
 validate_track("beta")                                    # valid

@@ -48,9 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validators are advisory and do not gate deploys or listing updates.
 - `get_subscription_status` now returns the purchase `etag` (which
   `defer_subscription_purchase` requires but nothing exposed) and the
-  `subscription_state`. `order_id` reads the line item's
-  `latestSuccessfulOrderId`, falling back to the deprecated top-level
-  `latestOrderId` that Google shuts down on 2027-08-31.
+  `subscription_state`. `order_id` now comes from the matching line item's
+  `latestSuccessfulOrderId` (the top-level `latestOrderId` is no longer in
+  Google's published API definition).
 - `list_voided_purchases` sent no `type`, so Google returned in-app product
   voids only; subscription voids are now included by default (see the
   behavior change under Changed). New parameters

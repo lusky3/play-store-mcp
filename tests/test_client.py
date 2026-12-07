@@ -650,6 +650,10 @@ class TestValidation:
         assert client.validate_package_name("1com.example") != []
         assert client.validate_package_name("com") != []
 
+    def test_package_name_rejects_trailing_newline(self, client: PlayStoreClient) -> None:
+        """The whole string must match: a trailing newline is not part of a package name."""
+        assert client.validate_package_name("com.example.app\n") != []
+
     def test_validate_track_valid(
         self,
         client: PlayStoreClient,
@@ -689,6 +693,25 @@ class TestValidation:
             assert client.validate_track(blank, allow_custom=True) != []
         assert client.validate_track("prod") != []
         assert client.validate_track("wear:production", allow_custom=True) == []
+
+    @pytest.mark.parametrize(
+        ("track", "reason"),
+        [
+            ("a/b", "must not contain"),
+            ("a?b", "must not contain"),
+            ("a#b", "must not contain"),
+            ("x\n", "control characters"),
+        ],
+    )
+    def test_track_custom_name_must_be_url_safe(
+        self, client: PlayStoreClient, track: str, reason: str
+    ) -> None:
+        """A custom name that would alter the request URL is invalid even when allowed."""
+        errors = client.validate_track(track, allow_custom=True)
+
+        assert len(errors) == 1
+        assert errors[0].field == "track"
+        assert reason in errors[0].message
 
     def test_validate_listing_text_valid(
         self,

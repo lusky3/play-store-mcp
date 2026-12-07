@@ -95,15 +95,61 @@ def test_list_track_releases_http_error():
         _client(service).list_track_releases("com.example.app", "production")
 
 
-@pytest.mark.parametrize("track", ["production/../other", "a/b", "/"])
-def test_list_track_releases_rejects_slash_in_track(track: str):
+@pytest.mark.parametrize(
+    "track",
+    [
+        "",
+        "  ",
+        ".",
+        "..",
+        "a/b",
+        "/",
+        "production/../other",
+        "production?x=1",
+        "production#",
+        "a%2Fb",
+        "prod\n",
+        "prod\x00",
+    ],
+)
+def test_list_track_releases_rejects_unsafe_track(track: str):
     service = MagicMock()
+    client = _client(service)
+    client._get_service = MagicMock(return_value=service)  # type: ignore[method-assign]
 
     with pytest.raises(PlayStoreClientError, match="track"):
-        _client(service).list_track_releases("com.example.app", track)
+        client.list_track_releases("com.example.app", track)
 
-    _releases_list(service).assert_not_called()
-    service.applications.assert_not_called()
+    client._get_service.assert_not_called()
+    assert service.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    "package_name",
+    ["", "com.a/b", "com.a.b#", "com.a.b?x=1", "com", "com.a.b\n", "com.a.b/tracks/x"],
+)
+def test_list_track_releases_rejects_invalid_package_name(package_name: str):
+    service = MagicMock()
+    client = _client(service)
+    client._get_service = MagicMock(return_value=service)  # type: ignore[method-assign]
+
+    with pytest.raises(PlayStoreClientError, match="package name"):
+        client.list_track_releases(package_name, "production")
+
+    client._get_service.assert_not_called()
+    assert service.mock_calls == []
+
+
+@pytest.mark.parametrize("track", ["wear:production", "My Closed Track", "qa-team_2", "tést"])
+def test_list_track_releases_accepts_custom_and_form_factor_tracks(track: str):
+    service = MagicMock()
+    _releases_list(service).return_value.execute.return_value = {}
+
+    assert _client(service).list_track_releases("com.example.app", track) == []
+
+    _releases_list(service).assert_called_once_with(
+        parent=f"applications/com.example.app/tracks/{track}"
+    )
 
 
 def test_server_tool_returns_dicts(monkeypatch: pytest.MonkeyPatch):

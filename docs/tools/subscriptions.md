@@ -39,7 +39,7 @@ Check the status of a specific subscription purchase.
 
 Returns: `order_id`, `etag`, `subscription_state`, `start_time`, `expiry_time`, `auto_renewing`, `cancel_reason`, `payment_state`, `price_currency`, `price_amount_micros`
 
-`etag` is the value [`defer_subscription_purchase`](#defer_subscription_purchase) requires. `subscription_state` is Google's state, for example `SUBSCRIPTION_STATE_ACTIVE`. `order_id` is the matching line item's `latestSuccessfulOrderId`, falling back to the deprecated top-level `latestOrderId` (Google shuts it down 2027-08-31). `cancel_reason`, `payment_state` and the `price_*` fields come from the legacy v1 model and are not populated by the v2 API.
+`etag` is the value [`defer_subscription_purchase`](#defer_subscription_purchase) requires. `subscription_state` is Google's state, for example `SUBSCRIPTION_STATE_ACTIVE`. `order_id` is the matching line item's `latestSuccessfulOrderId`, and is `null` when no line item matches `subscription_id` (the top-level `latestOrderId` is no longer in Google's published API definition and is not read). `cancel_reason`, `payment_state` and the `price_*` fields come from the legacy v1 model and are not populated by the v2 API.
 
 ```python
 get_subscription_status(

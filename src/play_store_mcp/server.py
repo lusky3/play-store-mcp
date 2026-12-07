@@ -3484,8 +3484,9 @@ def validate_track(track: str, allow_custom: bool = False) -> dict[str, Any]:
             production) and form-factor tracks written <prefix>:<track> (prefix
             one of wear, automotive, tv, android_xr, google_play_games_pc, e.g.
             wear:production) are always valid.
-        allow_custom: Also accept any other non-empty name, for custom
-            closed-testing tracks (default False)
+        allow_custom: Also accept any other name, for custom closed-testing
+            tracks (default False). Empty names, "." and "..", and names
+            containing "/", "?", "#", "%" or control characters stay invalid.
 
     Returns:
         Validation result with any errors found

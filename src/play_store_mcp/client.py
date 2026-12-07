@@ -99,6 +99,15 @@ MAX_BACKOFF = 32.0  # seconds
 # used as "<prefix>:<standard track>", e.g. "wear:production".
 _FORM_FACTOR_TRACK_PREFIXES = ("wear", "automotive", "tv", "android_xr", "google_play_games_pc")
 
+# Package name: two or more dot-separated segments, each starting with a letter.
+# Always matched with ``fullmatch`` (``match`` with ``$`` accepts a trailing newline).
+_PACKAGE_NAME_PATTERN = re.compile(r"[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+")
+
+# Characters that change the request URL when a track name is placed in a
+# resource path (``{+parent}`` is not percent-escaped): path, query, fragment
+# and percent-escape markers, plus control characters and line separators.
+_TRACK_UNSAFE_CHARS = re.compile(r"[/?#%\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
 _MIME_TYPE_APK = "application/vnd.android.package-archive"
@@ -193,6 +202,21 @@ def _http_error_reason(error: HttpError) -> str:
     return f"{reason} [{', '.join(codes)}]" if codes else reason
 
 
+def _unsafe_track_name_reason(track: str) -> str | None:
+    """Why ``track`` cannot be used as a track name in a request path, or None.
+
+    Custom closed-testing track names are free-form (spaces, colons, dashes,
+    unicode letters), so this only rejects what would alter the request URL.
+    """
+    if not track.strip():
+        return "must not be empty"
+    if track in {".", ".."}:
+        return "must not be '.' or '..'"
+    if _TRACK_UNSAFE_CHARS.search(track):
+        return "must not contain '/', '?', '#', '%' or control characters"
+    return None
+
+
 def _parse_timestamp(value: dict[str, Any] | None) -> datetime | None:
     """Parse a protobuf Timestamp {seconds, nanos} to datetime, or None."""
     if not value:
@@ -226,28 +250,6 @@ def _parse_rfc3339(value: str | None) -> datetime | None:
         return datetime.fromisoformat(value)
     except (TypeError, ValueError):
         return None
-
-
-def _latest_order_id(
-    result: dict[str, Any],
-    line_items: list[dict[str, Any]],
-    subscription_id: str,
-) -> str | None:
-    """Pick the latest order id of a subscriptions v2 purchase.
-
-    Prefers the matching line item's ``latestSuccessfulOrderId``. The top-level
-    ``latestOrderId`` is deprecated (Google shuts it down 2027-08-31) but is
-    still the fallback until then.
-    """
-    line_order_id = next(
-        (
-            item.get("latestSuccessfulOrderId")
-            for item in line_items
-            if item.get("productId") == subscription_id and item.get("latestSuccessfulOrderId")
-        ),
-        None,
-    )
-    return line_order_id or result.get("latestOrderId")
 
 
 def _parse_review(review_data: dict[str, Any]) -> Review | None:
@@ -443,7 +445,7 @@ class PlayStoreClient:
             )
 
         # Check for invalid characters
-        if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$", package_name):
+        if not _PACKAGE_NAME_PATTERN.fullmatch(package_name):
             errors.append(
                 ValidationResult(
                     field="package_name",
@@ -460,11 +462,12 @@ class PlayStoreClient:
         Standard tracks (internal, alpha, beta, production) and form-factor
         tracks written ``<prefix>:<standard track>`` (e.g. ``wear:production``)
         are always valid. Closed-testing tracks can have custom names, which are
-        only accepted when ``allow_custom`` is True.
+        only accepted when ``allow_custom`` is True and the name is safe to put
+        in a request path (see ``_unsafe_track_name_reason``).
 
         Args:
             track: Track name to validate.
-            allow_custom: Accept any other non-empty name (custom closed track).
+            allow_custom: Accept any other usable name (custom closed track).
 
         Returns:
             List of validation errors (empty if valid).
@@ -472,7 +475,8 @@ class PlayStoreClient:
         standard = ["internal", "alpha", "beta", "production"]
         prefix, _, base = track.partition(":")
         is_form_factor = prefix in _FORM_FACTOR_TRACK_PREFIXES and base in standard
-        is_custom = allow_custom and bool(track.strip())
+        unsafe_reason = _unsafe_track_name_reason(track)
+        is_custom = allow_custom and unsafe_reason is None
 
         if track in standard or is_form_factor or is_custom:
             return []
@@ -482,7 +486,9 @@ class PlayStoreClient:
             f"{', '.join(standard)}, or <prefix>:<track> with prefix one of: "
             f"{', '.join(_FORM_FACTOR_TRACK_PREFIXES)}"
         )
-        if not allow_custom:
+        if allow_custom:
+            hint += f"; a custom track name {unsafe_reason}"
+        else:
             hint += " (pass allow_custom=true for a custom closed-testing track name)"
         return [ValidationResult(field="track", message=hint, value=track)]
 
@@ -863,7 +869,8 @@ class PlayStoreClient:
 
         Args:
             package_name: App package name.
-            track: Track name (e.g. ``production``). Must not contain ``/``.
+            track: Track name (e.g. ``production``, ``wear:production`` or a
+                custom closed-testing track name).
 
         Returns:
             Release summaries; ``lifecycle_state`` is Google's
@@ -872,11 +879,19 @@ class PlayStoreClient:
             NOT_APPROVED, PUBLISHED).
 
         Raises:
-            PlayStoreClientError: If ``track`` contains ``/`` (it would alter the
-                resource path) or the API call fails.
+            PlayStoreClientError: If ``package_name`` is not a valid package
+                name, if ``track`` is empty, ``.``/``..`` or contains ``/``,
+                ``?``, ``#``, ``%`` or a control character (both are placed
+                unescaped in the resource path), or if the API call fails.
         """
-        if "/" in track:
-            raise PlayStoreClientError(f"Invalid track name {track!r}: must not contain '/'")
+        if not _PACKAGE_NAME_PATTERN.fullmatch(package_name):
+            raise PlayStoreClientError(
+                f"Invalid package name {package_name!r}: expected dot-separated segments "
+                "that start with a letter (e.g. com.example.app)"
+            )
+        unsafe_reason = _unsafe_track_name_reason(track)
+        if unsafe_reason:
+            raise PlayStoreClientError(f"Invalid track name {track!r}: {unsafe_reason}")
         self._logger.info("Listing track releases", package_name=package_name, track=track)
         service = self._get_service()
 
@@ -1586,29 +1601,24 @@ class PlayStoreClient:
                 for item in line_items
             )
 
-            # Expiry is per line item; use the one for this subscription. If no
-            # line item matches, the purchase isn't for this subscription id, so
-            # leave expiry unset rather than reporting another product's expiry
-            # (keeps it consistent with auto_renewing above).
-            expiry_raw = next(
-                (
-                    item.get("expiryTime")
-                    for item in line_items
-                    if item.get("productId") == subscription_id
-                ),
-                None,
+            # Expiry and order id are per line item; use the one for this
+            # subscription. If no line item matches, the purchase isn't for this
+            # subscription id, so leave both unset rather than reporting another
+            # product's values (keeps them consistent with auto_renewing above).
+            item: dict[str, Any] = next(
+                (i for i in line_items if i.get("productId") == subscription_id), {}
             )
 
             return SubscriptionPurchase(
                 package_name=package_name,
                 subscription_id=subscription_id,
                 purchase_token=token,
-                order_id=_latest_order_id(result, line_items, subscription_id),
+                order_id=item.get("latestSuccessfulOrderId"),
                 etag=result.get("etag"),
                 subscription_state=result.get("subscriptionState"),
                 auto_renewing=auto_renewing,
                 start_time=_parse_rfc3339(result.get("startTime")),
-                expiry_time=_parse_rfc3339(expiry_raw),
+                expiry_time=_parse_rfc3339(item.get("expiryTime")),
             )
 
         except HttpError as e:

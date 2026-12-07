@@ -648,11 +648,11 @@ class TestSubscriptionsExtended:
     ) -> None:
         """Test successful subscription purchase fetch."""
         _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
-            "latestOrderId": "order-123",
             "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
             "lineItems": [
                 {
                     "productId": "premium",
+                    "latestSuccessfulOrderId": "order-123",
                     "autoRenewingPlan": {"autoRenewEnabled": True},
                 }
             ],
@@ -671,11 +671,11 @@ class TestSubscriptionsExtended:
     ) -> None:
         """Test subscription purchase that is not active."""
         _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
-            "latestOrderId": "order-456",
             "subscriptionState": "SUBSCRIPTION_STATE_EXPIRED",
             "lineItems": [
                 {
                     "productId": "premium",
+                    "latestSuccessfulOrderId": "order-456",
                     "autoRenewingPlan": {"autoRenewEnabled": False},
                 }
             ],
@@ -684,15 +684,15 @@ class TestSubscriptionsExtended:
         result = client.get_subscription_purchase("com.example.app", "premium", "token456")
 
         assert result.auto_renewing is False
+        assert result.order_id == "order-456"
 
-    def test_order_id_prefers_line_item_latest_successful_order_id(
+    def test_order_id_is_the_matching_line_items_latest_successful_order_id(
         self,
         client: PlayStoreClient,
         _mock_service: MagicMock,
     ) -> None:
-        """The matching line item's latestSuccessfulOrderId wins over the deprecated field."""
+        """The order id is read from the line item whose productId matches."""
         _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
-            "latestOrderId": "deprecated-order",
             "lineItems": [
                 {"productId": "other", "latestSuccessfulOrderId": "other-order"},
                 {"productId": "premium", "latestSuccessfulOrderId": "line-order"},
@@ -703,12 +703,12 @@ class TestSubscriptionsExtended:
 
         assert result.order_id == "line-order"
 
-    def test_order_id_falls_back_to_top_level_latest_order_id(
+    def test_order_id_ignores_top_level_latest_order_id(
         self,
         client: PlayStoreClient,
         _mock_service: MagicMock,
     ) -> None:
-        """Without a line-item order id, the top-level latestOrderId is used."""
+        """A top-level latestOrderId (gone from Google's API definition) is not read."""
         _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
             "latestOrderId": "top-order",
             "lineItems": [{"productId": "premium"}],
@@ -716,16 +716,17 @@ class TestSubscriptionsExtended:
 
         result = client.get_subscription_purchase("com.example.app", "premium", "tok")
 
-        assert result.order_id == "top-order"
+        assert result.order_id is None
 
-    def test_order_id_none_when_neither_present_and_no_matching_line_item(
+    def test_order_id_none_when_no_line_item_matches(
         self,
         client: PlayStoreClient,
         _mock_service: MagicMock,
     ) -> None:
-        """No order id is reported, but the etag is still returned."""
+        """Another product's order id is not reported, but the etag is still returned."""
         _mock_service.purchases.return_value.subscriptionsv2.return_value.get.return_value.execute.return_value = {
             "etag": "e1",
+            "latestOrderId": "top-order",
             "lineItems": [{"productId": "other", "latestSuccessfulOrderId": "other-order"}],
         }
 
