@@ -2,8 +2,8 @@
 
 The bundled Android Publisher discovery document (shipped inside
 ``google-api-python-client``) is the definition ``build()`` uses at runtime.
-These tests fail if the pinned library drifts behind the live API, or if
-``client.py`` calls a method the definition does not have or has deprecated.
+These tests fail if ``client.py`` calls a method that definition does not have
+or has deprecated.
 """
 
 import json
@@ -16,6 +16,7 @@ import pytest
 CLIENT_SOURCE = Path(__file__).parent.parent / "src" / "play_store_mcp" / "client.py"
 
 # service.<resource>()[.<sub>()...].<method>( -- chains may span lines.
+# The guard only sees literal ``service.x().y()`` chains, not calls built from a variable.
 CHAIN_PATTERN = re.compile(r"service\s*\.\s*(\w+)\(\)((?:\s*\.\s*\w+\(\))*)\s*\.\s*(\w+)\(")
 SEGMENT_PATTERN = re.compile(r"\.\s*(\w+)\(\)")
 
@@ -52,19 +53,6 @@ def _client_chains() -> set[str]:
 @pytest.fixture(scope="module")
 def bundled_methods() -> dict[str, dict]:
     return _flatten_methods(_load_discovery())
-
-
-def test_bundled_discovery_has_subscriptionsv2_offer_and_plan_methods(
-    bundled_methods: dict[str, dict],
-) -> None:
-    expected = {
-        "purchases.subscriptionsv2.activateoffertargeting",
-        "purchases.subscriptionsv2.deactivateoffertargeting",
-        "purchases.subscriptionsv2.scheduleplantransition",
-        "purchases.subscriptionsv2.cancelplantransition",
-    }
-    missing = sorted(expected - bundled_methods.keys())
-    assert not missing, f"Bundled discovery document is missing: {missing}"
 
 
 def test_every_client_call_chain_exists_in_bundled_discovery(

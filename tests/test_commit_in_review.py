@@ -37,27 +37,28 @@ def _deploy(client: PlayStoreClient, service: MagicMock, tmp_path: Path) -> Any:
     return client.deploy_app("com.example.app", "internal", str(apk))
 
 
-def _in_review_error() -> HttpError:
-    """The 400 FAILED_PRECONDITION Google returns when a release is in review."""
-    body = {
-        "error": {
-            "code": 400,
-            "message": "Changes cannot be committed while a release is in review.",
-            "status": "FAILED_PRECONDITION",
-            "details": [
-                {
-                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-                    "reason": "CHANGES_ALREADY_IN_REVIEW",
-                }
-            ],
-        }
-    }
+_ERROR_INFO = "type.googleapis.com/google.rpc.ErrorInfo"
+
+
+def _http_error(body: dict[str, Any], status: int = 400) -> HttpError:
+    """An HttpError carrying ``body`` as Google's JSON error response."""
     resp = MagicMock()
-    resp.status = 400
+    resp.status = status
     return HttpError(resp, json.dumps(body).encode())
 
 
-_ERROR_INFO = "type.googleapis.com/google.rpc.ErrorInfo"
+def _in_review_error() -> HttpError:
+    """The 400 FAILED_PRECONDITION Google returns when a release is in review."""
+    return _http_error(
+        {
+            "error": {
+                "code": 400,
+                "message": "Changes cannot be committed while a release is in review.",
+                "status": "FAILED_PRECONDITION",
+                "details": [{"@type": _ERROR_INFO, "reason": "CHANGES_ALREADY_IN_REVIEW"}],
+            }
+        }
+    )
 
 
 @pytest.mark.parametrize(
@@ -135,11 +136,7 @@ _ERROR_INFO = "type.googleapis.com/google.rpc.ErrorInfo"
     ],
 )
 def test_http_error_reason_appends_only_new_codes(body: dict[str, Any], expected: str) -> None:
-    resp = MagicMock()
-    resp.status = 400
-    error = HttpError(resp, json.dumps(body).encode())
-
-    assert client_module._http_error_reason(error) == expected
+    assert client_module._http_error_reason(_http_error(body)) == expected
 
 
 def test_commit_defaults_to_error_if_in_review(
@@ -181,25 +178,29 @@ def test_commit_honours_cancel_env(
     )
 
 
-def test_unset_env_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(CHANGES_IN_REVIEW_ENV, raising=False)
-    assert changes_in_review_behavior() == "ERROR_IF_IN_REVIEW"
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # Unset: the default refuses.
+        (None, "ERROR_IF_IN_REVIEW"),
+        ("error", "ERROR_IF_IN_REVIEW"),
+        # Google's own default.
+        ("cancel", "CANCEL_IN_REVIEW_AND_SUBMIT"),
+        # Case-insensitive; surrounding whitespace is ignored.
+        ("CANCEL", "CANCEL_IN_REVIEW_AND_SUBMIT"),
+        ("Cancel", "CANCEL_IN_REVIEW_AND_SUBMIT"),
+        ("  cancel  ", "CANCEL_IN_REVIEW_AND_SUBMIT"),
+    ],
+)
+def test_env_value_selects_behavior(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: str
+) -> None:
+    if value is None:
+        monkeypatch.delenv(CHANGES_IN_REVIEW_ENV, raising=False)
+    else:
+        monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, value)
 
-
-def test_env_cancel_selects_google_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, "cancel")
-    assert changes_in_review_behavior() == "CANCEL_IN_REVIEW_AND_SUBMIT"
-
-
-def test_env_error_selects_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, "error")
-    assert changes_in_review_behavior() == "ERROR_IF_IN_REVIEW"
-
-
-@pytest.mark.parametrize("value", ["CANCEL", "Cancel", "  cancel  "])
-def test_env_value_is_case_insensitive(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
-    monkeypatch.setenv(CHANGES_IN_REVIEW_ENV, value)
-    assert changes_in_review_behavior() == "CANCEL_IN_REVIEW_AND_SUBMIT"
+    assert changes_in_review_behavior() == expected
 
 
 def test_unknown_env_value_falls_back_and_warns(
@@ -234,10 +235,9 @@ def test_commit_rejected_for_review_reports_google_reason(
 
 def _forbidden_error() -> HttpError:
     """An ordinary 403 with no ErrorInfo detail."""
-    body = {"error": {"code": 403, "message": "The caller does not have permission"}}
-    resp = MagicMock()
-    resp.status = 403
-    return HttpError(resp, json.dumps(body).encode())
+    return _http_error(
+        {"error": {"code": 403, "message": "The caller does not have permission"}}, status=403
+    )
 
 
 _UPLOADS: list[tuple[str, tuple[Any, ...], str]] = [

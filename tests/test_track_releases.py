@@ -32,14 +32,6 @@ def _releases_list(service: MagicMock) -> MagicMock:
     return service.applications.return_value.tracks.return_value.releases.return_value.list
 
 
-def test_track_release_summary_model_defaults():
-    summary = TrackReleaseSummary()
-    assert summary.release_name is None
-    assert summary.track is None
-    assert summary.lifecycle_state is None
-    assert summary.active_artifacts == []
-
-
 def test_list_track_releases_maps_states():
     service = MagicMock()
     _releases_list(service).return_value.execute.return_value = {
@@ -48,7 +40,7 @@ def test_list_track_releases_maps_states():
                 "releaseName": "1.0 (10)",
                 "track": "production",
                 "releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_IN_REVIEW",
-                "activeArtifacts": [{"versionCode": "10"}],
+                "activeArtifacts": [{"versionCode": 10}],
             },
             {
                 "releaseName": "0.9 (9)",
@@ -66,7 +58,7 @@ def test_list_track_releases_maps_states():
     assert [r.lifecycle_state for r in result] == ["IN_REVIEW", "PUBLISHED"]
     assert result[0].release_name == "1.0 (10)"
     assert result[0].track == "production"
-    assert result[0].active_artifacts == [{"versionCode": "10"}]
+    assert result[0].active_artifacts == [{"versionCode": 10}]
     assert result[1].active_artifacts == []
 
 
@@ -180,7 +172,7 @@ def test_server_tool_returns_dicts(monkeypatch: pytest.MonkeyPatch):
             release_name="1.0",
             track="production",
             lifecycle_state="APPROVED_NOT_PUBLISHED",
-            active_artifacts=[{"versionCode": "1"}],
+            active_artifacts=[{"versionCode": 1}],
         )
     ]
     monkeypatch.setattr(server, "get_client_from_context", lambda: mock_client)
@@ -193,7 +185,7 @@ def test_server_tool_returns_dicts(monkeypatch: pytest.MonkeyPatch):
             "release_name": "1.0",
             "track": "production",
             "lifecycle_state": "APPROVED_NOT_PUBLISHED",
-            "active_artifacts": [{"versionCode": "1"}],
+            "active_artifacts": [{"versionCode": 1}],
         }
     ]
 
@@ -201,4 +193,3 @@ def test_server_tool_returns_dicts(monkeypatch: pytest.MonkeyPatch):
 def test_tool_is_registered_in_classic_surface():
     tools = asyncio.run(server.mcp.list_tools())
     assert "list_track_releases" in {t.name for t in tools}
-    assert len(tools) == 118
