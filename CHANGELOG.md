@@ -82,6 +82,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and inside the failure message of the other three. For an invalid type,
   `delete_image` and `delete_all_images` now raise that error instead of
   returning a `success: false` result.
+- The in-app product tools (`list_in_app_products`, `get_in_app_product` and the
+  create, update, patch, delete and batch tools) now explain Google's "Please
+  migrate to the new publishing API." refusal: Google no longer serves the
+  legacy in-app products API for an app that has moved to one-time products, and
+  the error points to the one-time product tools. Other error messages are
+  unchanged.
 
 ### Dependencies
 - Raised the minimum supported `google-api-python-client` from 2.180.0 to

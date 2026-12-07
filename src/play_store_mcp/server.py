@@ -931,6 +931,10 @@ def get_product_purchase_v2(
 def list_in_app_products(package_name: str) -> list[dict[str, Any]]:
     """List all in-app products for an app.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: list_one_time_products).
+
     Args:
         package_name: App package name
 
@@ -949,6 +953,10 @@ def get_in_app_product(
     sku: str,
 ) -> dict[str, Any]:
     """Get details of a specific in-app product.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: get_one_time_product).
 
     Args:
         package_name: App package name
@@ -971,6 +979,10 @@ def create_in_app_product(
     """Create a new in-app product in the catalog.
 
     Disabled in read-only mode.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: patch_one_time_product).
 
     Args:
         package_name: App package name
@@ -998,6 +1010,10 @@ def update_in_app_product(
     """Update (replace) an existing in-app product.
 
     Disabled in read-only mode.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: patch_one_time_product).
 
     Args:
         package_name: App package name
@@ -1032,6 +1048,10 @@ def patch_in_app_product(
 
     Disabled in read-only mode.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: patch_one_time_product).
+
     Args:
         package_name: App package name
         sku: Product SKU identifier
@@ -1057,6 +1077,10 @@ def delete_in_app_product(
 
     Disabled in read-only mode.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: delete_one_time_product).
+
     Args:
         package_name: App package name
         sku: Product SKU identifier
@@ -1079,6 +1103,10 @@ def batch_get_in_app_products(
 ) -> list[dict[str, Any]]:
     """Get details for multiple in-app products at once.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: batch_get_one_time_products).
+
     Args:
         package_name: App package name
         skus: List of product SKUs to retrieve
@@ -1100,6 +1128,10 @@ def batch_delete_in_app_products(
     """Delete multiple in-app products in a single operation.
 
     Disabled in read-only mode.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: batch_delete_one_time_products).
 
     Args:
         package_name: App package name

@@ -147,6 +147,15 @@ _IMAGE_TYPES = (
     "tvBanner",
 )
 
+# Google's refusal of the legacy ``inappproducts`` API for an app that has moved
+# to one-time products (matched lower-cased), and the hint appended to it.
+_LEGACY_IAP_REFUSAL = "migrate to the new publishing api"
+_LEGACY_IAP_HINT = (
+    "Google no longer serves the legacy in-app products API for this app; use the "
+    "one-time product tools (list_one_time_products, get_one_time_product, "
+    "batch_get_one_time_products, patch_one_time_product, delete_one_time_product, ...)."
+)
+
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
 _MIME_TYPE_APK = "application/vnd.android.package-archive"
@@ -290,6 +299,18 @@ def _validate_image_type(image_type: str) -> None:
         raise PlayStoreClientError(
             f"Invalid image_type '{image_type}'; must be one of: {', '.join(_IMAGE_TYPES[1:])}"
         )
+
+
+def _with_legacy_iap_hint(message: str) -> str:
+    """``message``, plus where to go when Google refuses the legacy in-app products API.
+
+    Google answers ``inappproducts`` calls with HTTP 403 "Please migrate to the
+    new publishing API." for an app that has moved to one-time products. Any
+    other message is returned unchanged.
+    """
+    if _LEGACY_IAP_REFUSAL in message.lower():
+        return f"{message} {_LEGACY_IAP_HINT}"
+    return message
 
 
 def _unsafe_track_name_reason(track: str) -> str | None:
@@ -2325,7 +2346,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to list in-app products", error=str(e))
-            raise PlayStoreClientError(f"Failed to list in-app products: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to list in-app products: {e.reason}")
+            ) from e
 
     def get_in_app_product(self, package_name: str, sku: str) -> InAppProduct:
         """Get details of a specific in-app product.
@@ -2348,7 +2371,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to get in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to get in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to get in-app product: {e.reason}")
+            ) from e
 
     @staticmethod
     def _parse_in_app_product(package_name: str, product_data: dict[str, Any]) -> InAppProduct:
@@ -2394,7 +2419,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to create in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to create in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to create in-app product: {e.reason}")
+            ) from e
 
     def update_in_app_product(
         self,
@@ -2431,7 +2458,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to update in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to update in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to update in-app product: {e.reason}")
+            ) from e
 
     def patch_in_app_product(
         self, package_name: str, sku: str, product: dict[str, Any]
@@ -2457,7 +2486,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to patch in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to patch in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to patch in-app product: {e.reason}")
+            ) from e
 
     def delete_in_app_product(self, package_name: str, sku: str) -> InAppProductActionResult:
         """Delete an in-app product.
@@ -2483,13 +2514,15 @@ class PlayStoreClient:
             )
 
         except Exception as e:
-            return self._fail_result(
+            result = self._fail_result(
                 InAppProductActionResult,
                 "Failed to delete in-app product",
                 e,
                 package_name=package_name,
                 sku=sku,
             )
+            result.message = _with_legacy_iap_hint(result.message)
+            return result
 
     def batch_get_in_app_products(self, package_name: str, skus: list[str]) -> list[InAppProduct]:
         """Get details for multiple in-app products.
@@ -2518,7 +2551,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to batch get in-app products", error=str(e))
-            raise PlayStoreClientError(f"Failed to batch get in-app products: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to batch get in-app products: {e.reason}")
+            ) from e
 
     def batch_delete_in_app_products(
         self, package_name: str, skus: list[str]
@@ -2553,13 +2588,15 @@ class PlayStoreClient:
             )
 
         except Exception as e:
-            return self._fail_result(
+            result = self._fail_result(
                 InAppProductActionResult,
                 "Failed to batch delete in-app products",
                 e,
                 package_name=package_name,
                 sku=None,
             )
+            result.message = _with_legacy_iap_hint(result.message)
+            return result
 
     # =========================================================================
     # One-Time Product Catalog API

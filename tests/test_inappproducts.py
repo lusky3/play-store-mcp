@@ -300,6 +300,114 @@ def test_batch_delete_in_app_products_http_error():
 
 
 # ---------------------------------------------------------------------------
+# Client: Google's refusal of the legacy API for a migrated app
+# ---------------------------------------------------------------------------
+
+# Every client method that calls service.inappproducts(): the mocked API method,
+# the call, and the message its failure has always started with.
+_LEGACY_API_CALLS = [
+    pytest.param(
+        "list",
+        lambda c: c.list_in_app_products("com.example.app"),
+        "Failed to list in-app products",
+        id="list",
+    ),
+    pytest.param(
+        "get",
+        lambda c: c.get_in_app_product("com.example.app", "sku1"),
+        "Failed to get in-app product",
+        id="get",
+    ),
+    pytest.param(
+        "insert",
+        lambda c: c.create_in_app_product("com.example.app", {"sku": "sku1"}),
+        "Failed to create in-app product",
+        id="insert",
+    ),
+    pytest.param(
+        "update",
+        lambda c: c.update_in_app_product("com.example.app", "sku1", {"sku": "sku1"}),
+        "Failed to update in-app product",
+        id="update",
+    ),
+    pytest.param(
+        "patch",
+        lambda c: c.patch_in_app_product("com.example.app", "sku1", {"status": "inactive"}),
+        "Failed to patch in-app product",
+        id="patch",
+    ),
+    pytest.param(
+        "delete",
+        lambda c: c.delete_in_app_product("com.example.app", "sku1"),
+        "Failed to delete in-app product",
+        id="delete",
+    ),
+    pytest.param(
+        "batchGet",
+        lambda c: c.batch_get_in_app_products("com.example.app", ["sku1"]),
+        "Failed to batch get in-app products",
+        id="batchGet",
+    ),
+    pytest.param(
+        "batchDelete",
+        lambda c: c.batch_delete_in_app_products("com.example.app", ["sku1"]),
+        "Failed to batch delete in-app products",
+        id="batchDelete",
+    ),
+]
+
+_MIGRATE_REASON = "Please migrate to the new publishing API."
+
+
+def _failure_message(api_method: str, call, reason: str, status: int) -> str:
+    """The caller-facing message when the mocked inappproducts method fails."""
+    service = MagicMock()
+    error = _make_http_error(reason)
+    error.resp.status = status
+    getattr(_iap(service), api_method).return_value.execute.side_effect = error
+    try:
+        result = call(_client(service))
+    except PlayStoreClientError as e:
+        return str(e)
+    assert result.success is False
+    return result.message
+
+
+@pytest.mark.parametrize(("api_method", "call", "prefix"), _LEGACY_API_CALLS)
+def test_legacy_api_refusal_points_to_one_time_product_tools(api_method, call, prefix):
+    message = _failure_message(api_method, call, _MIGRATE_REASON, 403)
+
+    assert message.startswith(f"{prefix}: {_MIGRATE_REASON} ")
+    assert "Google no longer serves the legacy in-app products API for this app" in message
+    assert "list_one_time_products" in message
+    assert "get_one_time_product" in message
+
+
+def test_legacy_api_refusal_is_matched_case_insensitively():
+    message = _failure_message(
+        "list",
+        lambda c: c.list_in_app_products("com.example.app"),
+        "PLEASE MIGRATE TO THE NEW PUBLISHING API",
+        403,
+    )
+
+    assert "list_one_time_products" in message
+
+
+@pytest.mark.parametrize(("api_method", "call", "prefix"), _LEGACY_API_CALLS)
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [(403, "The caller does not have permission"), (404, "Product not found.")],
+)
+def test_ordinary_in_app_product_error_message_is_unchanged(
+    api_method, call, prefix, status, reason
+):
+    message = _failure_message(api_method, call, reason, status)
+
+    assert message == f"{prefix}: {reason}"
+
+
+# ---------------------------------------------------------------------------
 # MCP tools
 # ---------------------------------------------------------------------------
 

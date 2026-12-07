@@ -565,6 +565,15 @@ batch_update_subscription_offer_states(
 
 List all in-app products (managed products) for an app.
 
+!!! warning "Legacy API"
+    Google refuses this legacy `inappproducts` API for apps migrated to the new
+    publishing API (one-time products): the call fails with HTTP 403 "Please
+    migrate to the new publishing API." Use the
+    [one-time product tools](#one-time-products) for those apps, here
+    [`list_one_time_products`](#list_one_time_products). The same applies to
+    `get_in_app_product` and to every tool under
+    [In-App Product Management](#in-app-product-management).
+
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `package_name` | string | Yes | App package name |
@@ -579,7 +588,9 @@ list_in_app_products("com.example.myapp")
 
 ## get_in_app_product
 
-Get details of a specific in-app product.
+Get details of a specific in-app product. Google refuses this legacy API for apps
+migrated to the new publishing API; use
+[`get_one_time_product`](#get_one_time_product) there.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -648,6 +659,12 @@ consume_product_purchase("com.example.myapp", product_id="coins_100", purchase_t
 Create, update, and delete in-app products (managed products) in your catalog.
 All tools here except `batch_get_in_app_products` are writes and are disabled in
 [read-only mode](../configuration.md#read-only-mode).
+
+!!! warning "Legacy API"
+    Google refuses the legacy `inappproducts` API for apps migrated to the new
+    publishing API (one-time products): every tool in this section then fails
+    with HTTP 403 "Please migrate to the new publishing API." Use the
+    [one-time product tools](#one-time-products) for those apps.
 
 The `product` parameter is an
 [InAppProduct](https://developers.google.com/android-publisher/api-ref/rest/v3/inappproducts)
