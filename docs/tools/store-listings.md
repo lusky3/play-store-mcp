@@ -80,7 +80,8 @@ shown on a store listing for a given language.
     `image_type` is one of: `phoneScreenshots`, `sevenInchScreenshots`,
     `tenInchScreenshots`, `tvScreenshots`, `wearScreenshots`, `icon`,
     `featureGraphic`, `tvBanner`. Any other value is rejected with an error
-    naming these types, before an edit is opened.
+    naming these types, before an edit is opened. The one exception is the
+    API's placeholder `appImageTypeUnspecified`, which is passed to Google as is.
 
 ### list_images
 

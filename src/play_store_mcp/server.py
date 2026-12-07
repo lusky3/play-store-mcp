@@ -3050,8 +3050,8 @@ def list_generated_apks(
     be passed to `download_generated_apk`.
 
     The unfiltered list can run to hundreds of rows for a single bundle. Pass
-    apk_type to keep one kind only: apk_type="universal" returns the single
-    universal APK.
+    apk_type to keep one kind only: apk_type="universal" returns only the
+    universal APK (one per signing key, usually a single row).
 
     Args:
         package_name: App package name
@@ -3231,8 +3231,9 @@ def get_expansion_file(
     Expansion files are used for large apps (especially games) that exceed
     the 100MB APK size limit.
 
-    A result without file_size means Google found no expansion file for that
-    version code. That also happens when the version code itself does not exist
+    A result with neither file_size nor references_version means Google found
+    no expansion file for that version code (references_version alone means
+    the APK reuses another version's expansion file). That also happens when the version code itself does not exist
     (Google answers 404 in both cases); use list_bundles / list_apks to confirm
     the version code.
 

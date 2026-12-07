@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list_generated_apks` gains an optional `apk_type` filter (`split`,
   `standalone`, `universal`, `asset_pack_slice` or `recovery`). The unfiltered
   list can run to hundreds of rows for one bundle; `apk_type="universal"`
-  returns the single universal APK. An unknown value is rejected before the API
+  returns only the universal APK (one per signing key, usually a single row). An unknown value is rejected before the API
   is called. The default result is unchanged.
 
 ### Changed
@@ -92,8 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   individual tester emails); `developer_name` from `get_app_details` and
   `status` on subscription products are always `null` because Google's API does
   not provide them (read each base plan's `state` instead of `status`); and a
-  `get_expansion_file` result without `file_size` means Google found no
-  expansion file for that version code, which also happens when the version
+  `get_expansion_file` result with neither `file_size` nor
+  `references_version` means Google found no expansion file for that version code, which also happens when the version
   code does not exist (Google answers 404 in both cases).
 
 ### Dependencies

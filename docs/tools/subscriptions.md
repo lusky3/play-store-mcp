@@ -1587,7 +1587,8 @@ with a `download_id` and an `apk_type` (`split`, `standalone`, `universal`,
 
 The unfiltered list can run to hundreds of rows for a single bundle (one per
 split and device configuration). Pass `apk_type` to keep one kind only:
-`apk_type="universal"` returns the single universal APK.
+`apk_type="universal"` returns only the universal APK (one per signing key,
+usually a single row).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

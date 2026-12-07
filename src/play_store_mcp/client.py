@@ -4772,7 +4772,7 @@ class PlayStoreClient:
 
         Google answers 404 both when the version has no expansion file and when
         the version code does not exist. Both cases return an ``ExpansionFile``
-        without ``file_size`` rather than raising, so they cannot be told apart
+        with neither ``file_size`` nor ``references_version`` rather than raising, so they cannot be told apart
         here; use ``list_bundles`` / ``list_apks`` to confirm the version code.
 
         Args:
@@ -6126,7 +6126,8 @@ class PlayStoreClient:
 
         The unfiltered list can run to hundreds of rows for a single bundle.
         Pass ``apk_type`` to keep one kind only: ``apk_type="universal"``
-        returns the single universal APK.
+        returns only the universal APK (one per signing key, usually a single
+        row).
 
         Args:
             package_name: App package name.

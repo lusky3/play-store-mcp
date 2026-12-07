@@ -155,8 +155,9 @@ get_expansion_file("com.example.myapp", version_code=42, expansion_file_type="ma
 
 Returns: `version_code`, `expansion_file_type`, `file_size`, `references_version`
 
-A result without `file_size` means Google found no expansion file for that
-version code. That also happens when the version code itself does not exist:
+A result with neither `file_size` nor `references_version` means Google found
+no expansion file for that version code (`references_version` alone means the
+APK reuses another version's expansion file). That also happens when the version code itself does not exist:
 Google answers 404 in both cases and the tool returns the same empty result
 rather than an error. Use `list_bundles` / `list_apks` to confirm the version
 code.
