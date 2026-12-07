@@ -30,12 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environment variable (changing it needs a restart), it cannot be set per
   call, and on a hosted server only the operator can change it. Set
   `PLAY_STORE_MCP_CHANGES_IN_REVIEW=cancel` to restore the previous behavior.
-- Failure messages now also carry Google's machine-readable reason code (for
-  example `[CHANGES_ALREADY_IN_REVIEW]`), including for the upload tools.
+- Failure messages from tools that commit an edit now also carry Google's
+  machine-readable reason code (for example `[CHANGES_ALREADY_IN_REVIEW]`),
+  including the upload tools. Read tools still report Google's message only.
 - **Behavior change:** `list_voided_purchases` now includes subscription voids
-  by default, so it returns more rows than before and several rows can share a
-  `purchase_token`. Key on `order_id`, not `purchase_token`, when de-duplicating
-  or joining. Set `include_subscriptions=false` to restore the previous
+  by default, so it returns more rows than before. Subscription voids can share
+  a `purchase_token`, so identify a void by its `order_id` rather than the
+  token. With `include_partial_refunds=true` one order can appear in several
+  rows (one per refund), so do not collapse rows on `order_id` alone;
+  `voided_quantity` is absent (`null`) on the refund of the final remaining
+  quantity. Set `include_subscriptions=false` to restore the previous
   in-app-products-only result.
 
 ### Fixed
@@ -44,8 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   letters, the app title limit is 30 characters (was 50), and
   `validate_track` accepts form-factor tracks (`wear:`, `automotive:`, `tv:`,
   `android_xr:`, `google_play_games_pc:` plus a standard track) and, with the
-  new `allow_custom=true` option, custom closed-testing track names. These
-  validators are advisory and do not gate deploys or listing updates.
+  new `allow_custom=true` option, custom closed-testing track names.
+  `validate_package_name` no longer accepts a trailing newline, and custom track
+  names containing `/`, `?`, `#`, `%` or control characters are rejected (by
+  `validate_track` and by `list_track_releases`, which also validates the
+  package name). These validators are advisory and do not gate deploys or
+  listing updates.
 - `get_subscription_status` now returns the purchase `etag` (which
   `defer_subscription_purchase` requires but nothing exposed) and the
   `subscription_state`. `order_id` now comes from the matching line item's

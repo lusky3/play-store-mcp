@@ -1679,13 +1679,19 @@ class PlayStoreClient:
             package_name: App package name.
             max_results: Maximum results to return.
             start_time_millis: Only voids at or after this epoch-millisecond time. Google
-                rejects values older than 30 days; the error is surfaced, not clamped.
+                rejects values older than 30 days: the value is not clamped, and the call
+                fails with ``PlayStoreClientError`` carrying Google's message. This filter
+                and ``end_time_millis`` apply to when Google recorded the void, which can
+                differ from the returned ``voided_time``.
             end_time_millis: Only voids at or before this epoch-millisecond time.
             include_subscriptions: Also return subscription voids (``type=1``). When False
-                ``type`` is omitted and Google returns in-app product voids only. With
-                subscriptions included, key rows on ``order_id``: several rows can share a
-                ``purchase_token``.
-            include_partial_refunds: Also return quantity-based partial refunds.
+                ``type`` is omitted and Google returns in-app product voids only.
+                Subscription voids can share a ``purchase_token``, so identify a void by
+                its ``order_id`` rather than the token.
+            include_partial_refunds: Also return quantity-based partial refunds. One order
+                can then appear in several rows (one per refund), so do not collapse rows
+                on ``order_id`` alone; ``voided_quantity`` is None on the refund of the
+                final remaining quantity.
 
         Returns:
             List of voided purchases.

@@ -655,12 +655,19 @@ def list_voided_purchases(
     Args:
         package_name: App package name
         max_results: Maximum number of results (default: 100)
-        start_time_millis: Only voids at or after this epoch-millisecond time
-            (Google rejects values older than 30 days)
+        start_time_millis: Only voids at or after this epoch-millisecond time.
+            Google rejects values older than 30 days: the call fails with an
+            error carrying Google's message. This filter and end_time_millis
+            apply to when Google recorded the void, which can differ from the
+            returned voided_time
         end_time_millis: Only voids at or before this epoch-millisecond time
         include_subscriptions: Also return subscription voids (default: True).
-            When True, key rows on order_id: several can share a purchase_token
-        include_partial_refunds: Also return quantity-based partial refunds
+            Subscription voids can share a purchase_token, so identify a void
+            by its order_id rather than the token
+        include_partial_refunds: Also return quantity-based partial refunds.
+            One order can then appear in several rows (one per refund), so do
+            not collapse rows on order_id alone; voided_quantity is null on the
+            refund of the final remaining quantity
 
     Returns:
         List of voided purchases with reason and timing

@@ -59,14 +59,14 @@ List voided purchases (refunds, chargebacks).
 |---|---|---|---|---|
 | `package_name` | string | Yes | — | App package name |
 | `max_results` | int | No | `100` | Maximum results to return |
-| `start_time_millis` | int | No | — | Only voids at or after this epoch-millisecond time. Google rejects values older than 30 days; the error is returned as-is |
-| `end_time_millis` | int | No | — | Only voids at or before this epoch-millisecond time |
+| `start_time_millis` | int | No | — | Only voids at or after this epoch-millisecond time. The filter applies to when Google recorded the void, which can differ from the returned `voided_time`. Google rejects values older than 30 days: the call fails with an error carrying Google's message |
+| `end_time_millis` | int | No | — | Only voids at or before this epoch-millisecond time. Like `start_time_millis`, the filter applies to when Google recorded the void, which can differ from the returned `voided_time` |
 | `include_subscriptions` | bool | No | `True` | Also return subscription voids (sends `type=1`). `False` returns in-app product voids only |
 | `include_partial_refunds` | bool | No | `False` | Also return quantity-based partial refunds |
 
 Each voided purchase includes: `purchase_token`, `order_id`, `purchase_time`, `voided_time`, `voided_quantity`, `voided_reason`, `voided_source`
 
-With subscriptions included, key rows on `order_id`, not `purchase_token`: several rows can share one purchase token.
+Subscription voids can share a `purchase_token`, so identify a void by its `order_id` rather than the token. With `include_partial_refunds=true` one order can appear in several rows (one per refund), so do not collapse rows on `order_id` alone; `voided_quantity` is absent (`null`) on the refund of the final remaining quantity.
 
 ```python
 list_voided_purchases("com.example.myapp", max_results=50)
