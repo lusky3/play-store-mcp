@@ -82,7 +82,10 @@ class AppDetails(BaseModel):
     short_description: str | None = Field(None, description="Short description")
     full_description: str | None = Field(None, description="Full description")
     default_language: str | None = Field(None, description="Default language")
-    developer_name: str | None = Field(None, description="Developer name")
+    developer_name: str | None = Field(
+        None,
+        description="Always null: Google's API (edits.details) does not provide the developer name",
+    )
     developer_email: str | None = Field(None, description="Developer email")
     developer_website: str | None = Field(None, description="Developer website")
 
@@ -115,7 +118,13 @@ class SubscriptionProduct(BaseModel):
 
     product_id: str = Field(..., description="Subscription product ID")
     package_name: str = Field(..., description=_DESC_PACKAGE_NAME)
-    status: str | None = Field(None, description="Subscription status")
+    status: str | None = Field(
+        None,
+        description=(
+            "Always null: Google's API has no product-level subscription status. "
+            "See the `state` of each entry in base_plans (DRAFT, ACTIVE or INACTIVE)"
+        ),
+    )
     base_plans: list[dict[str, Any]] = Field(
         default_factory=list, description="Base plan definitions"
     )

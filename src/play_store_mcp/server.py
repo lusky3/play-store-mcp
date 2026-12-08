@@ -472,7 +472,9 @@ def get_app_details(
         language: Language code for localized content (default: en-US)
 
     Returns:
-        App details including title, descriptions, and developer information
+        App details including title, descriptions, and the developer's contact
+        email and website. developer_name is always null: Google's API does not
+        provide it
     """
     client = get_client_from_context()
 
@@ -601,7 +603,9 @@ def list_subscriptions(
             price table (default: False)
 
     Returns:
-        List of subscription products with their base plans
+        List of subscription products with their base plans. status is always
+        null: Google's API has no product-level status. See each base plan's
+        ``state`` (DRAFT, ACTIVE or INACTIVE) instead
     """
     client = get_client_from_context()
 
@@ -931,6 +935,10 @@ def get_product_purchase_v2(
 def list_in_app_products(package_name: str) -> list[dict[str, Any]]:
     """List all in-app products for an app.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: list_one_time_products).
+
     Args:
         package_name: App package name
 
@@ -949,6 +957,10 @@ def get_in_app_product(
     sku: str,
 ) -> dict[str, Any]:
     """Get details of a specific in-app product.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: get_one_time_product).
 
     Args:
         package_name: App package name
@@ -971,6 +983,10 @@ def create_in_app_product(
     """Create a new in-app product in the catalog.
 
     Disabled in read-only mode.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: patch_one_time_product).
 
     Args:
         package_name: App package name
@@ -998,6 +1014,10 @@ def update_in_app_product(
     """Update (replace) an existing in-app product.
 
     Disabled in read-only mode.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: patch_one_time_product).
 
     Args:
         package_name: App package name
@@ -1032,6 +1052,10 @@ def patch_in_app_product(
 
     Disabled in read-only mode.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: patch_one_time_product).
+
     Args:
         package_name: App package name
         sku: Product SKU identifier
@@ -1057,6 +1081,10 @@ def delete_in_app_product(
 
     Disabled in read-only mode.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: delete_one_time_product).
+
     Args:
         package_name: App package name
         sku: Product SKU identifier
@@ -1079,6 +1107,10 @@ def batch_get_in_app_products(
 ) -> list[dict[str, Any]]:
     """Get details for multiple in-app products at once.
 
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: batch_get_one_time_products).
+
     Args:
         package_name: App package name
         skus: List of product SKUs to retrieve
@@ -1100,6 +1132,10 @@ def batch_delete_in_app_products(
     """Delete multiple in-app products in a single operation.
 
     Disabled in read-only mode.
+
+    Google refuses this legacy API (HTTP 403, "Please migrate to the new
+    publishing API") for apps migrated to the new publishing API; use the
+    one-time product tools for those apps (here: batch_delete_one_time_products).
 
     Args:
         package_name: App package name
@@ -1632,7 +1668,9 @@ def get_subscription(
         product_id: Subscription product ID
 
     Returns:
-        Subscription product details including base plans
+        Subscription product details including base plans. status is always
+        null: Google's API has no product-level status. See each base plan's
+        ``state`` (DRAFT, ACTIVE or INACTIVE) instead
     """
     client = get_client_from_context()
 
@@ -2396,14 +2434,16 @@ def get_testers(
     package_name: str,
     track: str,
 ) -> dict[str, Any]:
-    """Get testers for a specific testing track.
+    """Get the Google Groups that are testers for a specific testing track.
 
     Args:
         package_name: App package name
         track: Track name (internal, alpha, beta)
 
     Returns:
-        Tester information with list of email addresses
+        The track and google_groups: the email addresses of the Google Groups
+        whose members are testers. Google's API does not support individual
+        tester emails, so none are returned
     """
     client = get_client_from_context()
 
@@ -3001,6 +3041,7 @@ def add_app_recovery_targeting(
 def list_generated_apks(
     package_name: str,
     version_code: int,
+    apk_type: str | None = None,
 ) -> list[dict[str, Any]]:
     """List the APKs Google Play generated from an app bundle version.
 
@@ -3008,9 +3049,16 @@ def list_generated_apks(
     universal, asset pack slice, or recovery), each with a download ID that can
     be passed to `download_generated_apk`.
 
+    The unfiltered list can run to hundreds of rows for a single bundle. Pass
+    apk_type to keep one kind only: apk_type="universal" returns only the
+    universal APK (one per signing key, usually a single row).
+
     Args:
         package_name: App package name
         version_code: Version code of the app bundle
+        apk_type: Return only APKs of this type - one of: split, standalone,
+            universal, asset_pack_slice, recovery (default: all types). Any
+            other value is an error
 
     Returns:
         List of downloadable generated APKs with their download IDs and types
@@ -3020,6 +3068,7 @@ def list_generated_apks(
     downloads = client.list_generated_apks(
         package_name=package_name,
         version_code=version_code,
+        apk_type=apk_type,
     )
     return [download.model_dump() for download in downloads]
 
@@ -3182,13 +3231,20 @@ def get_expansion_file(
     Expansion files are used for large apps (especially games) that exceed
     the 100MB APK size limit.
 
+    A result with neither file_size nor references_version means Google found
+    no expansion file for that version code (references_version alone means
+    the APK reuses another version's expansion file). That also happens when the version code itself does not exist
+    (Google answers 404 in both cases); use list_bundles / list_apks to confirm
+    the version code.
+
     Args:
         package_name: App package name
         version_code: APK version code
         expansion_file_type: Type of expansion file (main or patch)
 
     Returns:
-        Expansion file information including size and references
+        Expansion file information including size and references; file_size is
+        null when no expansion file was found
     """
     client = get_client_from_context()
 

@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server's environment (restart the server to change it), it cannot be set
   per call, and on a hosted server only the operator can set it. An
   unrecognized value is treated as `error`, with a warning.
+- `list_generated_apks` gains an optional `apk_type` filter (`split`,
+  `standalone`, `universal`, `asset_pack_slice` or `recovery`). The unfiltered
+  list can run to hundreds of rows for one bundle; `apk_type="universal"`
+  returns only the universal APK (one per signing key, usually a single row). An unknown value is rejected before the API
+  is called. The default result is unchanged.
 
 ### Changed
 - Committing an edit now states Google's default,
@@ -70,6 +75,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `voided_quantity` and `purchase_time`. Google's API definition says
   `start_time_millis` cannot be older than 30 days; the value is passed through
   unchanged.
+- The image tools (`list_images`, `upload_image`, `delete_image`,
+  `delete_all_images`) reject an invalid `image_type` with a clear error naming
+  the valid types, before an edit is opened. Previously an edit was opened first
+  and the Google client library's `TypeError` surfaced: raw from `list_images`,
+  and inside the failure message of the other three. `delete_image` and
+  `delete_all_images` still report it as a `success: false` result.
+- The in-app product tools (`list_in_app_products`, `get_in_app_product` and the
+  create, update, patch, delete and batch tools) now explain Google's "Please
+  migrate to the new publishing API." refusal: Google no longer serves the
+  legacy in-app products API for an app that has moved to one-time products, and
+  the error points to the one-time product tools. Other error messages are
+  unchanged.
+- Corrected documentation, with no change to what the tools return:
+  `get_testers` returns Google Group email addresses (the API does not support
+  individual tester emails); `developer_name` from `get_app_details` and
+  `status` on subscription products are always `null` because Google's API does
+  not provide them (read each base plan's `state` instead of `status`); and a
+  `get_expansion_file` result with neither `file_size` nor
+  `references_version` means Google found no expansion file for that version code, which also happens when the version
+  code does not exist (Google answers 404 in both cases).
 
 ### Dependencies
 - Raised the minimum supported `google-api-python-client` from 2.180.0 to

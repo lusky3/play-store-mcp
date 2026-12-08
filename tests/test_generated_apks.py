@@ -159,6 +159,98 @@ def test_list_generated_apks_http_error():
         client.list_generated_apks("com.example.app", 42)
 
 
+# One signing-key entry holding every response field the client flattens.
+_ALL_FIELDS_RESPONSE = {
+    "generatedApks": [
+        {
+            "generatedSplitApks": [{"downloadId": "split-1"}],
+            "unprotectedGeneratedSplitApks": [{"downloadId": "usplit-1"}],
+            "generatedStandaloneApks": [{"downloadId": "standalone-1"}],
+            "unprotectedGeneratedStandaloneApks": [{"downloadId": "ustandalone-1"}],
+            "generatedAssetPackSlices": [{"downloadId": "slice-1"}],
+            "generatedRecoveryModules": [{"downloadId": "recovery-1"}],
+            "generatedUniversalApk": {"downloadId": "universal-1"},
+        }
+    ]
+}
+
+
+def test_list_generated_apks_default_returns_every_row_in_response_order():
+    service = MagicMock()
+    _gak(service).list.return_value.execute.return_value = _ALL_FIELDS_RESPONSE
+    client = _client(service)
+
+    result = client.list_generated_apks("com.example.app", 42)
+
+    assert [(item.download_id, item.apk_type) for item in result] == [
+        ("split-1", "split"),
+        ("usplit-1", "split"),
+        ("standalone-1", "standalone"),
+        ("ustandalone-1", "standalone"),
+        ("slice-1", "asset_pack_slice"),
+        ("recovery-1", "recovery"),
+        ("universal-1", "universal"),
+    ]
+    assert client.list_generated_apks("com.example.app", 42, apk_type=None) == result
+
+
+@pytest.mark.parametrize(
+    ("apk_type", "expected_ids"),
+    [
+        ("split", ["split-1", "usplit-1"]),
+        ("standalone", ["standalone-1", "ustandalone-1"]),
+        ("universal", ["universal-1"]),
+        ("asset_pack_slice", ["slice-1"]),
+        ("recovery", ["recovery-1"]),
+    ],
+)
+def test_list_generated_apks_filters_by_apk_type(apk_type, expected_ids):
+    service = MagicMock()
+    _gak(service).list.return_value.execute.return_value = _ALL_FIELDS_RESPONSE
+    client = _client(service)
+
+    result = client.list_generated_apks("com.example.app", 42, apk_type=apk_type)
+
+    assert [item.download_id for item in result] == expected_ids
+    assert {item.apk_type for item in result} == {apk_type}
+    _gak(service).list.assert_called_once_with(packageName="com.example.app", versionCode=42)
+
+
+def test_list_generated_apks_filter_with_no_matching_rows_is_empty():
+    service = MagicMock()
+    _gak(service).list.return_value.execute.return_value = {
+        "generatedApks": [{"generatedSplitApks": [{"downloadId": "split-1"}]}]
+    }
+    client = _client(service)
+
+    assert client.list_generated_apks("com.example.app", 42, apk_type="universal") == []
+
+
+def test_generated_apk_types_are_the_types_the_listing_emits():
+    service = MagicMock()
+    _gak(service).list.return_value.execute.return_value = _ALL_FIELDS_RESPONSE
+    client = _client(service)
+
+    emitted = {item.apk_type for item in client.list_generated_apks("com.example.app", 42)}
+
+    assert set(client_module._GENERATED_APK_TYPES) == emitted
+    assert emitted == {"split", "standalone", "universal", "asset_pack_slice", "recovery"}
+
+
+@pytest.mark.parametrize("apk_type", ["Universal", "apk", ""])
+def test_list_generated_apks_unknown_apk_type_raises_before_any_api_call(apk_type):
+    service = MagicMock()
+    client = _client(service)
+
+    with pytest.raises(PlayStoreClientError) as excinfo:
+        client.list_generated_apks("com.example.app", 42, apk_type=apk_type)
+
+    message = str(excinfo.value)
+    for allowed in ("split", "standalone", "universal", "asset_pack_slice", "recovery"):
+        assert allowed in message
+    assert service.mock_calls == []
+
+
 # ---------------------------------------------------------------------------
 # Client: download_generated_apk
 # ---------------------------------------------------------------------------
@@ -261,7 +353,36 @@ def test_tool_list_generated_apks(monkeypatch):
 
     assert result[0]["download_id"] == "split-1"
     assert result[0]["apk_type"] == "split"
-    mc.list_generated_apks.assert_called_once_with(package_name="com.example.app", version_code=42)
+    mc.list_generated_apks.assert_called_once_with(
+        package_name="com.example.app", version_code=42, apk_type=None
+    )
+
+
+def test_tool_list_generated_apks_forwards_apk_type(monkeypatch):
+    mc = MagicMock()
+    mc.list_generated_apks.return_value = [
+        GeneratedApksDownload(
+            package_name="com.example.app",
+            version_code=42,
+            download_id="universal-1",
+            apk_type="universal",
+        )
+    ]
+    monkeypatch.setattr(server, "get_client_from_context", lambda: mc)
+
+    result = server.list_generated_apks("com.example.app", 42, apk_type="universal")
+
+    assert result == [
+        {
+            "package_name": "com.example.app",
+            "version_code": 42,
+            "download_id": "universal-1",
+            "apk_type": "universal",
+        }
+    ]
+    mc.list_generated_apks.assert_called_once_with(
+        package_name="com.example.app", version_code=42, apk_type="universal"
+    )
 
 
 def test_tool_download_generated_apk(monkeypatch):

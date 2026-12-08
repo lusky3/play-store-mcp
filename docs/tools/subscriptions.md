@@ -15,6 +15,9 @@ List all subscription products for an app.
 
 Each subscription includes: `product_id`, `status`, `base_plans`
 
+`status` is always `null`: Google's API has no product-level subscription
+status. Read each base plan's `state` (`DRAFT`, `ACTIVE` or `INACTIVE`) instead.
+
 By default each base plan's per-region price table (`regionalConfigs`, about 170
 regions) is replaced with `regionalConfigCount`. The full table quickly exceeds a
 tool result's size limit. Use [`get_subscription`](#get_subscription) for one
@@ -90,6 +93,10 @@ regions used for regional prices.
 ### get_subscription
 
 Get details of a specific subscription product. Read-only (available in read-only mode).
+
+Returns `product_id`, `status` and `base_plans`. `status` is always `null`:
+Google's API has no product-level subscription status. Read each base plan's
+`state` (`DRAFT`, `ACTIVE` or `INACTIVE`) instead.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -565,6 +572,15 @@ batch_update_subscription_offer_states(
 
 List all in-app products (managed products) for an app.
 
+!!! warning "Legacy API"
+    Google refuses this legacy `inappproducts` API for apps migrated to the new
+    publishing API (one-time products): the call fails with HTTP 403 "Please
+    migrate to the new publishing API." Use the
+    [one-time product tools](#one-time-products) for those apps, here
+    [`list_one_time_products`](#list_one_time_products). The same applies to
+    `get_in_app_product` and to every tool under
+    [In-App Product Management](#in-app-product-management).
+
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `package_name` | string | Yes | App package name |
@@ -579,7 +595,9 @@ list_in_app_products("com.example.myapp")
 
 ## get_in_app_product
 
-Get details of a specific in-app product.
+Get details of a specific in-app product. Google refuses this legacy API for apps
+migrated to the new publishing API; use
+[`get_one_time_product`](#get_one_time_product) there.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -648,6 +666,12 @@ consume_product_purchase("com.example.myapp", product_id="coins_100", purchase_t
 Create, update, and delete in-app products (managed products) in your catalog.
 All tools here except `batch_get_in_app_products` are writes and are disabled in
 [read-only mode](../configuration.md#read-only-mode).
+
+!!! warning "Legacy API"
+    Google refuses the legacy `inappproducts` API for apps migrated to the new
+    publishing API (one-time products): every tool in this section then fails
+    with HTTP 403 "Please migrate to the new publishing API." Use the
+    [one-time product tools](#one-time-products) for those apps.
 
 The `product` parameter is an
 [InAppProduct](https://developers.google.com/android-publisher/api-ref/rest/v3/inappproducts)
@@ -1561,13 +1585,20 @@ flattens the per-signing-key response into one entry per downloadable APK, each
 with a `download_id` and an `apk_type` (`split`, `standalone`, `universal`,
 `asset_pack_slice`, or `recovery`). Read-only (available in read-only mode).
 
+The unfiltered list can run to hundreds of rows for a single bundle (one per
+split and device configuration). Pass `apk_type` to keep one kind only:
+`apk_type="universal"` returns only the universal APK (one per signing key,
+usually a single row).
+
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `package_name` | string | Yes | App package name |
 | `version_code` | integer | Yes | Version code of the app bundle |
+| `apk_type` | string | No | Return only APKs of this type: `split`, `standalone`, `universal`, `asset_pack_slice` or `recovery`. Default: all types. Any other value is rejected before the API is called |
 
 ```python
 list_generated_apks("com.example.myapp", version_code=42)
+list_generated_apks("com.example.myapp", version_code=42, apk_type="universal")
 ```
 
 ### download_generated_apk

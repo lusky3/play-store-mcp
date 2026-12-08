@@ -120,6 +120,42 @@ _RELEASE_LIFECYCLE_PREFIX = "RELEASE_LIFECYCLE_STATE_"
 # product voids (0, Google's default, returns in-app product voids only).
 _VOIDED_TYPE_WITH_SUBSCRIPTIONS = 1
 
+# The ``apk_type`` values ``list_generated_apks`` reports and accepts as a filter,
+# each with the generatedapks.list response fields holding its APKs. Rows are
+# emitted in this order. Every field is a list, except the single universal APK.
+_GENERATED_APK_TYPES: dict[str, tuple[str, ...]] = {
+    "split": ("generatedSplitApks", "unprotectedGeneratedSplitApks"),
+    "standalone": ("generatedStandaloneApks", "unprotectedGeneratedStandaloneApks"),
+    "asset_pack_slice": ("generatedAssetPackSlices",),
+    "recovery": ("generatedRecoveryModules",),
+    "universal": ("generatedUniversalApk",),
+}
+
+# Google's AppImageType enum: the ``imageType`` values of edits.images.*, as in
+# the bundled API definition. The first is the enum's "unspecified" placeholder,
+# which the client library accepts, so it is not rejected here; error messages
+# name the eight usable types only.
+_IMAGE_TYPES = (
+    "appImageTypeUnspecified",
+    "phoneScreenshots",
+    "sevenInchScreenshots",
+    "tenInchScreenshots",
+    "tvScreenshots",
+    "wearScreenshots",
+    "icon",
+    "featureGraphic",
+    "tvBanner",
+)
+
+# Google's refusal of the legacy ``inappproducts`` API for an app that has moved
+# to one-time products (matched lower-cased), and the hint appended to it.
+_LEGACY_IAP_REFUSAL = "migrate to the new publishing api"
+_LEGACY_IAP_HINT = (
+    "Google no longer serves the legacy in-app products API for this app; use the "
+    "one-time product tools (list_one_time_products, get_one_time_product, "
+    "batch_get_one_time_products, patch_one_time_product, delete_one_time_product, ...)."
+)
+
 # Content types for release artifact uploads
 _MIME_TYPE_AAB = "application/octet-stream"
 _MIME_TYPE_APK = "application/vnd.android.package-archive"
@@ -220,6 +256,61 @@ def _error_info_code(detail: Any) -> str | None:
         return None
     code = detail.get("reason")
     return code if isinstance(code, str) and code else None
+
+
+def _wanted_generated_apk_types(apk_type: str | None) -> tuple[str, ...]:
+    """The apk types to report for a ``list_generated_apks`` filter (None: all).
+
+    Raises:
+        PlayStoreClientError: if ``apk_type`` is not one of the known types.
+    """
+    if apk_type is None:
+        return tuple(_GENERATED_APK_TYPES)
+    if apk_type not in _GENERATED_APK_TYPES:
+        raise PlayStoreClientError(
+            f"Invalid apk_type '{apk_type}'; must be one of: {', '.join(_GENERATED_APK_TYPES)}"
+        )
+    return (apk_type,)
+
+
+def _generated_apk_download_ids(entry: dict[str, Any], apk_type: str) -> list[str]:
+    """Download IDs of the ``apk_type`` APKs in one signing-key entry.
+
+    Sub-entries without a ``downloadId`` are skipped.
+    """
+    download_ids: list[str] = []
+    for field_name in _GENERATED_APK_TYPES[apk_type]:
+        value = entry.get(field_name) or []
+        subs = value if isinstance(value, list) else [value]
+        download_ids.extend(sub["downloadId"] for sub in subs if sub.get("downloadId"))
+    return download_ids
+
+
+def _validate_image_type(image_type: str) -> None:
+    """Reject an ``image_type`` that is not a value of Google's AppImageType enum.
+
+    The Google client library raises a bare ``TypeError`` for such a value, and
+    only once the request is built, after an edit has been opened.
+
+    Raises:
+        PlayStoreClientError: naming the valid image types.
+    """
+    if image_type not in _IMAGE_TYPES:
+        raise PlayStoreClientError(
+            f"Invalid image_type '{image_type}'; must be one of: {', '.join(_IMAGE_TYPES[1:])}"
+        )
+
+
+def _with_legacy_iap_hint(message: str) -> str:
+    """``message``, plus where to go when Google refuses the legacy in-app products API.
+
+    Google answers ``inappproducts`` calls with HTTP 403 "Please migrate to the
+    new publishing API." for an app that has moved to one-time products. Any
+    other message is returned unchanged.
+    """
+    if _LEGACY_IAP_REFUSAL in message.lower():
+        return f"{message} {_LEGACY_IAP_HINT}"
+    return message
 
 
 def _unsafe_track_name_reason(track: str) -> str | None:
@@ -1399,7 +1490,8 @@ class PlayStoreClient:
             language: Language code for localized content.
 
         Returns:
-            App details.
+            App details. ``developer_name`` is always None: Google's
+            edits.details API does not provide the developer name.
         """
         self._logger.info("Fetching app details", package_name=package_name, language=language)
         service = self._get_service()
@@ -1582,7 +1674,9 @@ class PlayStoreClient:
             package_name: App package name.
 
         Returns:
-            List of subscription products.
+            List of subscription products. ``status`` is always None: Google's
+            API has no product-level status. Each base plan's ``state`` (DRAFT,
+            ACTIVE or INACTIVE) says whether that plan is live.
         """
         self._logger.info("Listing subscriptions", package_name=package_name)
         service = self._get_service()
@@ -2255,7 +2349,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to list in-app products", error=str(e))
-            raise PlayStoreClientError(f"Failed to list in-app products: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to list in-app products: {e.reason}")
+            ) from e
 
     def get_in_app_product(self, package_name: str, sku: str) -> InAppProduct:
         """Get details of a specific in-app product.
@@ -2278,7 +2374,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to get in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to get in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to get in-app product: {e.reason}")
+            ) from e
 
     @staticmethod
     def _parse_in_app_product(package_name: str, product_data: dict[str, Any]) -> InAppProduct:
@@ -2324,7 +2422,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to create in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to create in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to create in-app product: {e.reason}")
+            ) from e
 
     def update_in_app_product(
         self,
@@ -2361,7 +2461,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to update in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to update in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to update in-app product: {e.reason}")
+            ) from e
 
     def patch_in_app_product(
         self, package_name: str, sku: str, product: dict[str, Any]
@@ -2387,7 +2489,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to patch in-app product", error=str(e))
-            raise PlayStoreClientError(f"Failed to patch in-app product: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to patch in-app product: {e.reason}")
+            ) from e
 
     def delete_in_app_product(self, package_name: str, sku: str) -> InAppProductActionResult:
         """Delete an in-app product.
@@ -2413,13 +2517,15 @@ class PlayStoreClient:
             )
 
         except Exception as e:
-            return self._fail_result(
+            result = self._fail_result(
                 InAppProductActionResult,
                 "Failed to delete in-app product",
                 e,
                 package_name=package_name,
                 sku=sku,
             )
+            result.message = _with_legacy_iap_hint(result.message)
+            return result
 
     def batch_get_in_app_products(self, package_name: str, skus: list[str]) -> list[InAppProduct]:
         """Get details for multiple in-app products.
@@ -2448,7 +2554,9 @@ class PlayStoreClient:
 
         except HttpError as e:
             self._logger.exception("Failed to batch get in-app products", error=str(e))
-            raise PlayStoreClientError(f"Failed to batch get in-app products: {e.reason}") from e
+            raise PlayStoreClientError(
+                _with_legacy_iap_hint(f"Failed to batch get in-app products: {e.reason}")
+            ) from e
 
     def batch_delete_in_app_products(
         self, package_name: str, skus: list[str]
@@ -2483,13 +2591,15 @@ class PlayStoreClient:
             )
 
         except Exception as e:
-            return self._fail_result(
+            result = self._fail_result(
                 InAppProductActionResult,
                 "Failed to batch delete in-app products",
                 e,
                 package_name=package_name,
                 sku=None,
             )
+            result.message = _with_legacy_iap_hint(result.message)
+            return result
 
     # =========================================================================
     # One-Time Product Catalog API
@@ -3296,7 +3406,11 @@ class PlayStoreClient:
 
     @staticmethod
     def _parse_subscription(package_name: str, data: dict[str, Any]) -> SubscriptionProduct:
-        """Parse a Subscription API resource into a SubscriptionProduct model."""
+        """Parse a Subscription API resource into a SubscriptionProduct model.
+
+        ``status`` is always None: the Subscription resource has no status field.
+        Each base plan carries its own ``state`` instead.
+        """
         return SubscriptionProduct(
             product_id=data.get("productId", ""),
             package_name=package_name,
@@ -3312,7 +3426,9 @@ class PlayStoreClient:
             product_id: Subscription product ID.
 
         Returns:
-            Subscription product details.
+            Subscription product details. ``status`` is always None: Google's
+            API has no product-level status. Each base plan's ``state`` (DRAFT,
+            ACTIVE or INACTIVE) says whether that plan is live.
         """
         self._logger.info("Getting subscription", package_name=package_name, product_id=product_id)
         service = self._get_service()
@@ -4475,14 +4591,17 @@ class PlayStoreClient:
     # =========================================================================
 
     def get_testers(self, package_name: str, track: str) -> TesterInfo:
-        """Get testers for a specific track.
+        """Get the Google Groups that are testers for a specific track.
 
         Args:
             package_name: App package name.
             track: Track name (internal, alpha, beta).
 
         Returns:
-            Tester information.
+            The track and ``google_groups``, the email addresses of the Google
+            Groups whose members are testers. Google's API does not support
+            individual tester emails, so none are returned. The list is empty
+            when the track has no tester groups (Google answers 404).
         """
         self._logger.info("Getting testers", package_name=package_name, track=track)
         service = self._get_service()
@@ -4651,13 +4770,19 @@ class PlayStoreClient:
     ) -> ExpansionFile:
         """Get expansion file information.
 
+        Google answers 404 both when the version has no expansion file and when
+        the version code does not exist. Both cases return an ``ExpansionFile``
+        with neither ``file_size`` nor ``references_version`` rather than raising, so they cannot be told apart
+        here; use ``list_bundles`` / ``list_apks`` to confirm the version code.
+
         Args:
             package_name: App package name.
             version_code: APK version code.
             expansion_file_type: Type of expansion file (main or patch).
 
         Returns:
-            Expansion file information.
+            Expansion file information. ``file_size`` is None when Google found
+            no expansion file for that version code.
         """
         self._logger.info(
             "Getting expansion file",
@@ -4689,7 +4814,8 @@ class PlayStoreClient:
 
         except HttpError as e:
             if e.resp.status == 404:
-                # No expansion file
+                # No expansion file, or no such version code: Google answers
+                # 404 for both.
                 return ExpansionFile(
                     version_code=version_code,
                     expansion_file_type=expansion_file_type,
@@ -5007,7 +5133,12 @@ class PlayStoreClient:
 
         Returns:
             List of images with their IDs, URLs and hashes.
+
+        Raises:
+            PlayStoreClientError: if ``image_type`` is not a valid image type
+                (raised before an edit is opened), or if the API call fails.
         """
+        _validate_image_type(image_type)
         self._logger.info(
             "Listing images",
             package_name=package_name,
@@ -5055,7 +5186,12 @@ class PlayStoreClient:
 
         Returns:
             The uploaded image with its ID, URL and hashes.
+
+        Raises:
+            PlayStoreClientError: if ``image_type`` is not a valid image type
+                (raised before an edit is opened), or if the upload fails.
         """
+        _validate_image_type(image_type)
         self._logger.info(
             "Uploading image",
             package_name=package_name,
@@ -5109,6 +5245,7 @@ class PlayStoreClient:
 
         Returns:
             Delete result with success status.
+
         """
         self._logger.info(
             "Deleting image",
@@ -5119,6 +5256,9 @@ class PlayStoreClient:
         )
         edit_id: str | None = None
         try:
+            # Inside the try so an invalid type is reported as a failed result,
+            # like every other failure of this tool, before any edit is opened.
+            _validate_image_type(image_type)
             service = self._get_service()
             edit_id = self._create_edit(package_name)
 
@@ -5169,6 +5309,7 @@ class PlayStoreClient:
 
         Returns:
             Delete result with the number of images deleted.
+
         """
         self._logger.info(
             "Deleting all images",
@@ -5178,6 +5319,9 @@ class PlayStoreClient:
         )
         edit_id: str | None = None
         try:
+            # Inside the try so an invalid type is reported as a failed result,
+            # like every other failure of this tool, before any edit is opened.
+            _validate_image_type(image_type)
             service = self._get_service()
             edit_id = self._create_edit(package_name)
 
@@ -5972,6 +6116,7 @@ class PlayStoreClient:
         self,
         package_name: str,
         version_code: int,
+        apk_type: str | None = None,
     ) -> list[GeneratedApksDownload]:
         """List the downloadable APKs generated from an app bundle version.
 
@@ -5979,17 +6124,31 @@ class PlayStoreClient:
         and recovery APKs from an uploaded app bundle. This flattens the
         per-signing-key response into one item per downloadable APK.
 
+        The unfiltered list can run to hundreds of rows for a single bundle.
+        Pass ``apk_type`` to keep one kind only: ``apk_type="universal"``
+        returns only the universal APK (one per signing key, usually a single
+        row).
+
         Args:
             package_name: App package name.
             version_code: Version code of the app bundle.
+            apk_type: Return only APKs of this type: split, standalone,
+                universal, asset_pack_slice or recovery. None (the default)
+                returns every type.
 
         Returns:
             List of downloadable generated APKs, each with its download ID and type.
+
+        Raises:
+            PlayStoreClientError: if ``apk_type`` is not one of the types above
+                (raised before any API call), or if the API call fails.
         """
+        wanted_types = _wanted_generated_apk_types(apk_type)
         self._logger.info(
             "Listing generated APKs",
             package_name=package_name,
             version_code=version_code,
+            apk_type=apk_type,
         )
         service = self._get_service()
 
@@ -5998,45 +6157,20 @@ class PlayStoreClient:
                 service.generatedapks().list(packageName=package_name, versionCode=version_code)
             )
 
-            downloads: list[GeneratedApksDownload] = []
-            for entry in result.get("generatedApks", []):
-                # Each signing-key entry holds several sub-lists (plus optional
-                # unprotected variants) and a single universal APK object; every
-                # sub-entry carries a "downloadId". Flatten them all.
-                list_fields: list[tuple[str, str]] = [
-                    ("generatedSplitApks", "split"),
-                    ("unprotectedGeneratedSplitApks", "split"),
-                    ("generatedStandaloneApks", "standalone"),
-                    ("unprotectedGeneratedStandaloneApks", "standalone"),
-                    ("generatedAssetPackSlices", "asset_pack_slice"),
-                    ("generatedRecoveryModules", "recovery"),
-                ]
-                for field_name, apk_type in list_fields:
-                    for sub in entry.get(field_name, []):
-                        download_id = sub.get("downloadId")
-                        if download_id:
-                            downloads.append(
-                                GeneratedApksDownload(
-                                    package_name=package_name,
-                                    version_code=version_code,
-                                    download_id=download_id,
-                                    apk_type=apk_type,
-                                )
-                            )
-
-                universal = entry.get("generatedUniversalApk") or {}
-                universal_download_id = universal.get("downloadId")
-                if universal_download_id:
-                    downloads.append(
-                        GeneratedApksDownload(
-                            package_name=package_name,
-                            version_code=version_code,
-                            download_id=universal_download_id,
-                            apk_type="universal",
-                        )
-                    )
-
-            return downloads
+            # Each signing-key entry holds several sub-lists (plus optional
+            # unprotected variants) and a single universal APK object; every
+            # sub-entry carries a "downloadId". Flatten them all.
+            return [
+                GeneratedApksDownload(
+                    package_name=package_name,
+                    version_code=version_code,
+                    download_id=download_id,
+                    apk_type=kind,
+                )
+                for entry in result.get("generatedApks", [])
+                for kind in wanted_types
+                for download_id in _generated_apk_download_ids(entry, kind)
+            ]
 
         except HttpError as e:
             self._logger.exception("Failed to list generated APKs", error=str(e))

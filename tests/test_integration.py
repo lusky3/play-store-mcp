@@ -126,7 +126,7 @@ class TestReadOnlyOperations:
                 print(f"    {review.comment[:50]}...")
         except PlayStoreClientError as e:
             # Reviews might not be available for all apps
-            print(f"  Note: Could not fetch reviews: {e}")
+            pytest.skip(f"Could not fetch reviews: {e}")
 
     def test_list_subscriptions(
         self,
@@ -143,7 +143,7 @@ class TestReadOnlyOperations:
                 print(f"  - {sub.product_id}")
         except PlayStoreClientError as e:
             # Subscriptions might not be available for all apps
-            print(f"  Note: Could not fetch subscriptions: {e}")
+            pytest.skip(f"Could not fetch subscriptions: {e}")
 
     def test_list_in_app_products(
         self,
@@ -159,8 +159,8 @@ class TestReadOnlyOperations:
             for product in products:
                 print(f"  - {product.sku}: {product.title}")
         except PlayStoreClientError as e:
-            # IAP might not be available for all apps
-            print(f"  Note: Could not fetch in-app products: {e}")
+            # Google refuses the legacy API for apps migrated to one-time products
+            pytest.skip(f"Could not fetch in-app products: {e}")
 
     def test_get_listing(
         self,
@@ -198,10 +198,10 @@ class TestReadOnlyOperations:
         try:
             testers = real_client.get_testers(test_package_name, "internal")
             assert isinstance(testers.google_groups, list)
-            print(f"✓ get_testers() returned {len(testers.google_groups)} testers")
+            print(f"✓ get_testers() returned {len(testers.google_groups)} Google Groups")
         except PlayStoreClientError as e:
             # Testers might not be configured
-            print(f"  Note: Could not fetch testers: {e}")
+            pytest.skip(f"Could not fetch testers: {e}")
 
 
 class TestValidation:
