@@ -46,6 +46,26 @@ Tools follow one of two conventions, depending on what they return:
 | [`get_review`](tools/reviews.md#get_review) | Fetch a single review by ID |
 | [`reply_to_review`](tools/reviews.md#reply_to_review) | Reply to a user review |
 
+## Play Console Bulk Reports
+
+`get_play_console_report` reads monthly CSV and ZIP exports from the Google-managed Cloud Storage bucket shown in Play Console. It uses the existing service account with the Cloud Storage read-only scope and works in read-only MCP mode.
+
+In Play Console, grant the service account the account-level **View app information and download bulk reports (read-only)** permission for app statistics or **View financial data** for financial reports. In **Play apps reports**, use **Copy Cloud Storage URI** for the report and take the bucket name from the `gs://BUCKET/...` URI. Pass it as `bucket` or set `PLAY_STORE_MCP_REPORT_BUCKET` as the default. Financial exports cover all apps in the account. [Google's report setup and file formats](https://support.google.com/googleplay/android-developer/answer/6135870)
+
+```json
+{
+  "report_type": "store_performance",
+  "month": "2026-04",
+  "package_name": "com.example.myapp",
+  "breakdown": "traffic_source",
+  "limit": 50
+}
+```
+
+Use `installs` for install statistics, `store_performance` for store listing visitors and conversion, `estimated_sales` for estimated sales, or `earnings` for finalized earnings. Omit `package_name` and `breakdown` for both financial exports.
+
+The result includes `columns` and `rows` with the original CSV values. For another page, pass `next_offset` as `offset` and reuse `generation` and `csv_file` from the result. `csv_files` lists the available CSV members of an archive. A page has up to 200 rows, with an additional response-size limit. The tool accepts exports up to 32 MiB and expanded CSVs up to 64 MiB.
+
 ## Subscription Tools
 
 | Tool | Description |
