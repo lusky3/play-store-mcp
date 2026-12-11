@@ -263,6 +263,14 @@ Add to `.kiro/settings/mcp.json`:
 | `get_reviews` | Fetch recent reviews with optional filters |
 | `reply_to_review` | Reply to a user review |
 
+### Play Console Bulk Reports
+
+| Tool | Description |
+| --- | --- |
+| `get_play_console_report` | Read paginated monthly exports for installs, store listing conversion, estimated sales, or earnings |
+
+Set `PLAY_STORE_MCP_REPORT_BUCKET` to the bucket from **Copy Cloud Storage URI** for your reports, or pass `bucket` when calling the tool. Google requires account-level Play Console permissions to download bulk reports. [Setup and examples](docs/tools-reference.md#play-console-bulk-reports)
+
 ### Subscription Tools
 
 | Tool | Description |
@@ -345,6 +353,7 @@ Add to `.kiro/settings/mcp.json`:
 | `PLAY_STORE_MCP_ADMIN_TOKEN` | Require `Authorization: Bearer <token>` on the `/credentials` endpoint (for deployments behind a reverse proxy) | No |
 | `PLAY_STORE_MCP_READ_ONLY` | Disable all write operations (deploy, promote, rollout, reply, listing/tester updates) | No (default: off) |
 | `PLAY_STORE_MCP_DOWNLOAD_DIR` | Directory that APK/AAB downloads are confined to (path-traversal / arbitrary-write protection). Downloads are always confined; defaults to the working directory when unset | No (defaults to cwd); **recommended** for network/hosted deployments — the server warns if unset |
+| `PLAY_STORE_MCP_REPORT_BUCKET` | Default Google Play Console bulk report bucket | No (can be passed to `get_play_console_report`) |
 | `CODE_MODE` | Set to `0` to opt out of the code-mode transform and use the classic tool list | No (default: on) |
 | `PLAY_STORE_MCP_CHANGES_IN_REVIEW` | What an edit-based commit does when the app has a change in review. `cancel` (the default, Google's behavior): the commit cancels any change already in review and submits everything. With the default, a deploy or listing update while a release is in review cancels that review. `error` opts in to refusing instead: while any change is in review, every edit-based commit fails with `CHANGES_ALREADY_IN_REVIEW`, including `halt_release` and `update_rollout` on another track. Case-insensitive; an unrecognized value is treated as `error` with a warning. Server-wide: set in the server's environment (restart the server with the new value to change it), not per call | No (default: `cancel`) |
 | `PLAY_STORE_MCP_FAILURE_LOG` | Set to `1` to record failed tool calls to a JSON-lines file (see [Tool-Failure Log](#tool-failure-log)) | No (default: off) |

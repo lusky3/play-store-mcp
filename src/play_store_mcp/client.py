@@ -18,11 +18,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import structlog
+from google.auth.exceptions import GoogleAuthError
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
 
+from play_store_mcp.console_reports import (
+    MAX_DOWNLOAD_BYTES,
+    MAX_PAGE_ROWS,
+    STORAGE_READ_ONLY_SCOPE,
+    read_report_page,
+    report_object,
+    validate_bucket,
+)
 from play_store_mcp.models import (
     AccessResult,
     Apk,
@@ -76,6 +85,9 @@ from play_store_mcp.models import (
 
 if TYPE_CHECKING:
     from googleapiclient._apis.androidpublisher.v3 import AndroidPublisherResource
+    from googleapiclient._apis.storage.v1 import StorageResource
+
+    from play_store_mcp.console_reports import ReportBreakdown, ReportPage, ReportType
 
 logger = structlog.get_logger(__name__)
 
@@ -180,6 +192,11 @@ _TRANSPORT_ERRORS: tuple[type[BaseException], ...] = (
     http.client.HTTPException,
 )
 
+_STORAGE_CONNECTION_ERRORS: tuple[type[BaseException], ...] = (
+    GoogleAuthError,
+    *_TRANSPORT_ERRORS,
+)
+
 # Revocation contexts for subscription refunds (Purchases.subscriptionsv2.revoke)
 _REVOCATION_CONTEXTS: dict[str, dict[str, dict]] = {
     "full": {"fullRefund": {}},
@@ -256,6 +273,20 @@ def _error_info_code(detail: Any) -> str | None:
         return None
     code = detail.get("reason")
     return code if isinstance(code, str) and code else None
+
+
+def _console_report_http_error(error: HttpError) -> PlayStoreClientError:
+    status = error.resp.status
+    message = f"Google Play report download (HTTP {status}): {_http_error_reason(error)}"
+    if status == 403:
+        message += (
+            " Check the export's bucket and month. In Play Console, the service account needs "
+            "account-level View app information and download bulk reports for app statistics "
+            "or View financial data for financial reports."
+        )
+    elif status == 404:
+        message += " This report or generation is unavailable. Check the month or start a new page sequence."
+    return PlayStoreClientError(message)
 
 
 def _wanted_generated_apk_types(apk_type: str | None) -> tuple[str, ...]:
@@ -536,6 +567,7 @@ class PlayStoreClient:
             else os.environ.get("PLAY_STORE_MCP_DOWNLOAD_DIR")
         )
         self._service: AndroidPublisherResource | None = None
+        self._storage_service: StorageResource | None = None
         # Serializes API I/O on this client's single (non-thread-safe) httplib2
         # transport. The shared fallback client is used across concurrent tool
         # worker threads; per-request header clients each get their own lock.
@@ -782,6 +814,75 @@ class PlayStoreClient:
                     raise
                 self._logger.exception("Failed to initialize API client", error=str(e))
                 raise PlayStoreClientError(f"Failed to initialize API client: {e}") from e
+
+    def _get_storage_service(self) -> StorageResource:
+        """Lazily initialize the service for downloading Play Console exports."""
+        with self._service_lock:
+            if self._storage_service is None:
+                credentials = self._resolve_credentials().with_scopes([STORAGE_READ_ONLY_SCOPE])
+                self._storage_service = build(
+                    "storage", "v1", credentials=credentials, cache_discovery=False
+                )
+            return self._storage_service  # type: ignore[return-value]
+
+    def get_play_console_report(
+        self,
+        report_type: ReportType,
+        month: str,
+        *,
+        package_name: str | None = None,
+        breakdown: ReportBreakdown | None = None,
+        bucket: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
+        csv_file: str | None = None,
+        generation: str | None = None,
+    ) -> ReportPage:
+        """Read a page of rows from a Google Play Console CSV or ZIP export."""
+        if package_name is not None and (errors := self.validate_package_name(package_name)):
+            raise PlayStoreClientError(errors[0].message)
+        if offset < 0 or not 1 <= limit <= MAX_PAGE_ROWS:
+            raise PlayStoreClientError(
+                f"offset must be nonnegative and limit must be 1-{MAX_PAGE_ROWS}."
+            )
+        if generation is not None and not re.fullmatch(r"[0-9]+", generation):
+            raise PlayStoreClientError("generation must be the value returned by a previous page.")
+
+        try:
+            bucket = validate_bucket(
+                bucket if bucket is not None else os.getenv("PLAY_STORE_MCP_REPORT_BUCKET")
+            )
+            name = report_object(report_type, month, package_name, breakdown)
+            objects = self._get_storage_service().objects()
+            metadata = self._execute(
+                objects.get(
+                    bucket=bucket, object=name, fields="generation,size", generation=generation
+                )
+            )
+            if int(metadata["size"]) > MAX_DOWNLOAD_BYTES:
+                raise PlayStoreClientError(
+                    "The Play Console export exceeds the supported 32 MiB download limit."
+                )
+            # Fetch the same generation checked above even if Google refreshes the export.
+            generation = metadata["generation"]
+            data: bytes = self._execute(
+                objects.get_media(bucket=bucket, object=name, generation=generation)
+            )
+            if len(data) > MAX_DOWNLOAD_BYTES:
+                raise PlayStoreClientError(
+                    "The Play Console export exceeds the supported 32 MiB download limit."
+                )
+            result = read_report_page(data, name, offset, limit, csv_file)
+            result["generation"] = generation
+            return result
+        except HttpError as exc:
+            raise _console_report_http_error(exc) from exc
+        except _STORAGE_CONNECTION_ERRORS as exc:
+            raise PlayStoreClientError(
+                "Unable to authenticate or connect to Cloud Storage for Play Console reports."
+            ) from exc
+        except ValueError as exc:
+            raise PlayStoreClientError(str(exc)) from exc
 
     def _execute(self, request: Any, *, retry_ambiguous: bool | None = None) -> Any:
         """Execute a googleapiclient request with retry/backoff.

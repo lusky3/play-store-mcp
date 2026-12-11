@@ -30,6 +30,10 @@ from play_store_mcp.client import (
     PlayStoreClient,
     PlayStoreClientError,
 )
+from play_store_mcp.console_reports import (  # noqa: TC001 - FastMCP resolves tool input types
+    ReportBreakdown,
+    ReportType,
+)
 from play_store_mcp.failure_log import FailureLogMiddleware
 
 # Configure structured logging to stderr (stdout is reserved for MCP JSON-RPC)
@@ -198,7 +202,7 @@ def _build_transforms() -> list[Any]:
     Default: the tool surface is wrapped in the experimental CodeMode transform
     (search/get_schema/execute meta-tools + sandboxed execution), which cuts
     per-request tool-list overhead. Set CODE_MODE=0 to opt out and expose the
-    classic 118-tool surface instead.
+    classic tool surface instead.
     """
     if not _code_mode_enabled():
         return []
@@ -568,6 +572,56 @@ def get_review(
     )
 
     return review.model_dump()
+
+
+# =============================================================================
+# Play Console Bulk Reports
+# =============================================================================
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def get_play_console_report(
+    report_type: ReportType,
+    month: str,
+    package_name: str | None = None,
+    breakdown: ReportBreakdown | None = None,
+    bucket: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+    csv_file: str | None = None,
+    generation: str | None = None,
+) -> dict[str, Any]:
+    """Read monthly Google Play installs, store conversion, estimated sales, or earnings reports.
+
+    Args:
+        report_type: installs, store_performance, estimated_sales, or earnings
+        month: Report month in YYYY-MM format
+        package_name: Required for installs and store_performance. Omit for financial reports
+        breakdown: Defaults to country for app reports. Store performance also supports traffic_source.
+            Installs also supports overview, app_version, carrier, device, language, and os_version
+        bucket: Bucket from the report's Cloud Storage URI. Defaults to PLAY_STORE_MCP_REPORT_BUCKET
+        offset: Number of CSV data rows to skip (the first page starts at zero)
+        limit: Maximum rows to return (1-200, default 50)
+        csv_file: Archive member to read when the export has multiple CSV files. Defaults to the first
+        generation: Object generation from the first response to keep subsequent pages consistent
+
+    Returns:
+        Original CSV columns and rows, archive member names, object generation, and next_offset
+        if there are more rows. Estimated sales and earnings are account-wide exports.
+    """
+    return dict(
+        get_client_from_context().get_play_console_report(
+            report_type,
+            month,
+            package_name=package_name,
+            breakdown=breakdown,
+            bucket=bucket,
+            offset=offset,
+            limit=limit,
+            csv_file=csv_file,
+            generation=generation,
+        )
+    )
 
 
 # =============================================================================
