@@ -61,7 +61,7 @@ in the service account's Google Cloud project and grant **View app information
 |---|---|
 | `crash_rate` | `userPerceivedCrashRate` |
 | `anr_rate` | `userPerceivedAnrRate` |
-| `slow_start_rate` | `slowStartRate` |
+| `slow_start_rate` | `slowStartRate` (include `startType` in `dimensions`) |
 | `slow_rendering_rate` | `slowRenderingRate20Fps` (games) |
 | `excessive_wakeup_rate` | `excessiveWakeupRate` |
 | `stuck_background_wakelock_rate` | `stuckBgWakelockRate` |

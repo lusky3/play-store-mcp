@@ -619,6 +619,7 @@ def query_vitals_metrics(
         metrics: Google metric names for the set, e.g. ["userPerceivedCrashRate", "distinctUsers"]
         aggregation_period: DAILY in America/Los_Angeles or HOURLY in UTC where supported
         dimensions: Google dimension names to group by, e.g. ["versionCode"] or ["countryCode"]
+            Include "startType" for slow_start_rate and "reportType" for error_count
         filter: Optional Google Play Developer Reporting API filter expression
         page_size: Maximum rows per page (1-10000, default 100)
         page_token: Token from a previous response. Keep all other parameters the same
