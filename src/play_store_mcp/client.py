@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import structlog
+from google.auth.exceptions import GoogleAuthError
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -71,6 +72,11 @@ from play_store_mcp.models import (
     TrackReleaseSummary,
     User,
     ValidationResult,
+    VitalsAggregationPeriod,
+    VitalsMetrics,
+    VitalsMetricSet,
+    VitalsMetricsPage,
+    VitalsPageSize,
     VoidedPurchase,
 )
 
@@ -81,6 +87,23 @@ logger = structlog.get_logger(__name__)
 
 # API scopes required for Play Developer API
 SCOPES = ["https://www.googleapis.com/auth/androidpublisher"]
+
+_REPORTING_SCOPE = "https://www.googleapis.com/auth/playdeveloperreporting"
+
+# The path uses Google's camelCase metric-set ID. Discovery exposes lower-case
+# Python resources, with error counts nested under vitals.errors.
+_VITALS_METRIC_SETS: dict[VitalsMetricSet, str] = {
+    "crash_rate": "crashRate",
+    "anr_rate": "anrRate",
+    "slow_start_rate": "slowStartRate",
+    "slow_rendering_rate": "slowRenderingRate",
+    "excessive_wakeup_rate": "excessiveWakeupRate",
+    "stuck_background_wakelock_rate": "stuckBackgroundWakelockRate",
+    "error_count": "errorCount",
+    "lmk_rate": "lmkRate",
+    "anon_rss_and_swap_memory_usage": "anonRssAndSwapMemoryUsage",
+    "bitmap_memory_usage": "bitmapMemoryUsage",
+}
 
 # The fixed OAuth token endpoint Google issues in every service account JSON
 # key. Enforced in _build_credentials_from_info to prevent a spoofed
@@ -180,6 +203,11 @@ _TRANSPORT_ERRORS: tuple[type[BaseException], ...] = (
     http.client.HTTPException,
 )
 
+_REPORTING_CONNECTION_ERRORS: tuple[type[BaseException], ...] = (
+    GoogleAuthError,
+    *_TRANSPORT_ERRORS,
+)
+
 # Revocation contexts for subscription refunds (Purchases.subscriptionsv2.revoke)
 _REVOCATION_CONTEXTS: dict[str, dict[str, dict]] = {
     "full": {"fullRefund": {}},
@@ -256,6 +284,55 @@ def _error_info_code(detail: Any) -> str | None:
         return None
     code = detail.get("reason")
     return code if isinstance(code, str) and code else None
+
+
+def _vitals_timeline(
+    start_time: str, end_time: str, aggregation_period: VitalsAggregationPeriod
+) -> dict[str, Any]:
+    """Translate aligned calendar dates or UTC hours to a Reporting API timeline."""
+    if aggregation_period == "DAILY":
+        date_format, expected_format = "%Y-%m-%d", "YYYY-MM-DD"
+    elif aggregation_period == "HOURLY":
+        date_format, expected_format = "%Y-%m-%dT%H:00Z", "YYYY-MM-DDTHH:00Z"
+    else:
+        raise PlayStoreClientError("aggregation_period must be DAILY or HOURLY")
+
+    try:
+        start = datetime.strptime(start_time, date_format)
+        end = datetime.strptime(end_time, date_format)
+    except ValueError as e:
+        raise PlayStoreClientError(
+            f"{aggregation_period} start_time and end_time must use {expected_format}"
+        ) from e
+    if len(start_time) != len(expected_format) or len(end_time) != len(expected_format):
+        raise PlayStoreClientError(
+            f"{aggregation_period} start_time and end_time must use {expected_format}"
+        )
+    if end <= start:
+        raise PlayStoreClientError("end_time must be after start_time")
+
+    def as_google_datetime(value: datetime) -> dict[str, Any]:
+        result: dict[str, Any] = {"year": value.year, "month": value.month, "day": value.day}
+        if aggregation_period == "HOURLY":
+            result.update(hours=value.hour, timeZone={"id": "UTC"})
+        return result
+
+    return {
+        "aggregationPeriod": aggregation_period,
+        "startTime": as_google_datetime(start),
+        "endTime": as_google_datetime(end),
+    }
+
+
+def _vitals_http_error(error: HttpError) -> PlayStoreClientError:
+    status = error.resp.status
+    message = f"Google Play Developer Reporting API (HTTP {status}): {_http_error_reason(error)}"
+    if status == 403:
+        message += (
+            " Check that the Google Play Developer Reporting API is enabled and that "
+            "the service account has View app information (read-only) for the app in Play Console."
+        )
+    return PlayStoreClientError(message)
 
 
 def _wanted_generated_apk_types(apk_type: str | None) -> tuple[str, ...]:
@@ -536,6 +613,7 @@ class PlayStoreClient:
             else os.environ.get("PLAY_STORE_MCP_DOWNLOAD_DIR")
         )
         self._service: AndroidPublisherResource | None = None
+        self._vitals_service: Any = None
         # Serializes API I/O on this client's single (non-thread-safe) httplib2
         # transport. The shared fallback client is used across concurrent tool
         # worker threads; per-request header clients each get their own lock.
@@ -782,6 +860,101 @@ class PlayStoreClient:
                     raise
                 self._logger.exception("Failed to initialize API client", error=str(e))
                 raise PlayStoreClientError(f"Failed to initialize API client: {e}") from e
+
+    @retry_with_backoff
+    def _get_vitals_service(self) -> Any:
+        """Lazily build the Reporting API client with its own OAuth scope."""
+        with self._service_lock:
+            if self._vitals_service is None:
+                try:
+                    credentials = self._resolve_credentials().with_scopes([_REPORTING_SCOPE])
+                    self._vitals_service = build(
+                        "playdeveloperreporting",
+                        "v1beta1",
+                        credentials=credentials,
+                        cache_discovery=False,
+                    )
+                except PlayStoreClientError:
+                    raise
+                except (HttpError, *_TRANSPORT_ERRORS):
+                    raise
+                except Exception as e:
+                    raise PlayStoreClientError(
+                        "Failed to initialize Google Play Developer Reporting API client"
+                    ) from e
+            return self._vitals_service
+
+    def _vitals_metric_set(self, package_name: str, metric_set: VitalsMetricSet) -> tuple[Any, str]:
+        if errors := self.validate_package_name(package_name):
+            raise PlayStoreClientError(errors[0].message)
+        metric_set_id = _VITALS_METRIC_SETS.get(metric_set)
+        if metric_set_id is None:
+            raise PlayStoreClientError(
+                f"metric_set must be one of: {', '.join(_VITALS_METRIC_SETS)}"
+            )
+
+        vitals = self._get_vitals_service().vitals()
+        resource = (
+            vitals.errors().counts()
+            if metric_set == "error_count"
+            else getattr(vitals, metric_set_id.lower())()
+        )
+        return resource, f"apps/{package_name}/{metric_set_id}MetricSet"
+
+    def get_vitals_freshness(
+        self, package_name: str, metric_set: VitalsMetricSet
+    ) -> dict[str, Any]:
+        """Get the latest available end time for each aggregation period."""
+        try:
+            resource, name = self._vitals_metric_set(package_name, metric_set)
+            result: dict[str, Any] = self._execute(resource.get(name=name))
+            return result
+        except HttpError as e:
+            raise _vitals_http_error(e) from e
+        except _REPORTING_CONNECTION_ERRORS as e:
+            raise PlayStoreClientError(
+                "Unable to authenticate or connect to the Google Play Developer Reporting API"
+            ) from e
+
+    def query_vitals_metrics(
+        self,
+        package_name: str,
+        metric_set: VitalsMetricSet,
+        start_time: str,
+        end_time: str,
+        metrics: VitalsMetrics,
+        aggregation_period: VitalsAggregationPeriod = "DAILY",
+        dimensions: list[str] | None = None,
+        filter: str | None = None,
+        page_size: VitalsPageSize = 100,
+        page_token: str | None = None,
+    ) -> VitalsMetricsPage:
+        """Query one page of Android vitals metrics."""
+        body: dict[str, Any] = {
+            "timelineSpec": _vitals_timeline(start_time, end_time, aggregation_period),
+            "metrics": metrics,
+            "pageSize": page_size,
+        }
+        if dimensions is not None:
+            body["dimensions"] = dimensions
+        if filter is not None:
+            body["filter"] = filter
+        if page_token is not None:
+            body["pageToken"] = page_token
+
+        try:
+            resource, name = self._vitals_metric_set(package_name, metric_set)
+            # This POST reads metrics only, so retrying on a transient error is safe.
+            result = self._execute(resource.query(name=name, body=body), retry_ambiguous=True)
+            return VitalsMetricsPage(
+                rows=result.get("rows", []), next_page_token=result.get("nextPageToken") or None
+            )
+        except HttpError as e:
+            raise _vitals_http_error(e) from e
+        except _REPORTING_CONNECTION_ERRORS as e:
+            raise PlayStoreClientError(
+                "Unable to authenticate or connect to the Google Play Developer Reporting API"
+            ) from e
 
     def _execute(self, request: Any, *, retry_ambiguous: bool | None = None) -> Any:
         """Execute a googleapiclient request with retry/backoff.
