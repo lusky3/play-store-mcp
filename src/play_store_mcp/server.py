@@ -31,6 +31,12 @@ from play_store_mcp.client import (
     PlayStoreClientError,
 )
 from play_store_mcp.failure_log import FailureLogMiddleware
+from play_store_mcp.models import (  # noqa: TC001 - FastMCP resolves tool input types at runtime
+    VitalsAggregationPeriod,
+    VitalsMetrics,
+    VitalsMetricSet,
+    VitalsPageSize,
+)
 
 # Configure structured logging to stderr (stdout is reserved for MCP JSON-RPC)
 log_level = os.environ.get("PLAY_STORE_MCP_LOG_LEVEL", "INFO")
@@ -198,7 +204,7 @@ def _build_transforms() -> list[Any]:
     Default: the tool surface is wrapped in the experimental CodeMode transform
     (search/get_schema/execute meta-tools + sandboxed execution), which cuts
     per-request tool-list overhead. Set CODE_MODE=0 to opt out and expose the
-    classic 118-tool surface instead.
+    classic tool surface instead.
     """
     if not _code_mode_enabled():
         return []
@@ -568,6 +574,74 @@ def get_review(
     )
 
     return review.model_dump()
+
+
+# =============================================================================
+# Android Vitals Tools
+# =============================================================================
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def get_vitals_freshness(package_name: str, metric_set: VitalsMetricSet) -> dict[str, Any]:
+    """Get the latest available data for an Android vitals metric set.
+
+    Args:
+        package_name: App package name (e.g., com.example.myapp)
+        metric_set: Android vitals metric set, such as crash_rate, anr_rate, or slow_start_rate
+
+    Returns:
+        Google Reporting API metric-set metadata, including freshnessInfo and
+        the latest exclusive end time for each available aggregation period
+    """
+    return get_client_from_context().get_vitals_freshness(package_name, metric_set)
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def query_vitals_metrics(
+    package_name: str,
+    metric_set: VitalsMetricSet,
+    start_time: str,
+    end_time: str,
+    metrics: VitalsMetrics,
+    aggregation_period: VitalsAggregationPeriod = "DAILY",
+    dimensions: list[str] | None = None,
+    filter: str | None = None,
+    page_size: VitalsPageSize = 100,
+    page_token: str | None = None,
+) -> dict[str, Any]:
+    """Query one page of Android vitals metrics such as crashes, ANRs, or slow starts.
+
+    Args:
+        package_name: App package name (e.g., com.example.myapp)
+        metric_set: Android vitals metric set, such as crash_rate, anr_rate, or slow_start_rate
+        start_time: Inclusive start. Use YYYY-MM-DD for DAILY or YYYY-MM-DDTHH:00Z for HOURLY
+        end_time: Exclusive end. Use the same format as start_time
+        metrics: Google metric names for the set, e.g. ["userPerceivedCrashRate", "distinctUsers"]
+        aggregation_period: DAILY in America/Los_Angeles or HOURLY in UTC where supported
+        dimensions: Google dimension names to group by, e.g. ["versionCode"] or ["countryCode"]
+        filter: Optional Google Play Developer Reporting API filter expression
+        page_size: Maximum rows per page (1-10000, default 100)
+        page_token: Token from a previous response. Keep all other parameters the same
+
+    Returns:
+        Metric rows in Google's original format and next_page_token if more results are available
+    """
+    return (
+        get_client_from_context()
+        .query_vitals_metrics(
+            package_name=package_name,
+            metric_set=metric_set,
+            start_time=start_time,
+            end_time=end_time,
+            metrics=metrics,
+            aggregation_period=aggregation_period,
+            dimensions=dimensions,
+            filter=filter,
+            page_size=page_size,
+            page_token=page_token,
+        )
+        .model_dump()
+    )
 
 
 # =============================================================================

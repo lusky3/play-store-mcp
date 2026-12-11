@@ -46,6 +46,51 @@ Tools follow one of two conventions, depending on what they return:
 | [`get_review`](tools/reviews.md#get_review) | Fetch a single review by ID |
 | [`reply_to_review`](tools/reviews.md#reply_to_review) | Reply to a user review |
 
+## Android Vitals Tools
+
+Enable the [Google Play Developer Reporting API](https://developers.google.com/play/developer/reporting/overview)
+in the service account's Google Cloud project and grant **View app information
+(read-only)** for the app in Play Console. Both tools are available in read-only mode.
+
+| Tool | Description |
+|---|---|
+| `get_vitals_freshness(package_name, metric_set)` | Return Google's freshness metadata. Use the relevant `freshnessInfo.freshnesses[].latestEndTime` as the exclusive query end. |
+| `query_vitals_metrics(package_name, metric_set, start_time, end_time, metrics, ...)` | Return `rows` and `next_page_token`. Repeat the same request with that token as `page_token` to continue. |
+
+| `metric_set` | Example metric |
+|---|---|
+| `crash_rate` | `userPerceivedCrashRate` |
+| `anr_rate` | `userPerceivedAnrRate` |
+| `slow_start_rate` | `slowStartRate` |
+| `slow_rendering_rate` | `slowRenderingRate20Fps` (games) |
+| `excessive_wakeup_rate` | `excessiveWakeupRate` |
+| `stuck_background_wakelock_rate` | `stuckBgWakelockRate` |
+| `error_count` | `errorReportCount` (include `reportType` in `dimensions`) |
+| `lmk_rate` | `userPerceivedLmkRate` |
+| `anon_rss_and_swap_memory_usage` | `anonRssAndSwapMemoryUsageP95` |
+| `bitmap_memory_usage` | `bitmapMemoryUsageP95` |
+
+`start_time` is inclusive and `end_time` is exclusive. The default aggregation
+period is `DAILY`, which uses calendar dates (`YYYY-MM-DD`) in
+`America/Los_Angeles`. For metric sets that support `HOURLY`, use UTC hours
+(`YYYY-MM-DDTHH:00Z`). The optional `dimensions` list groups rows, and `filter`
+accepts a Google Reporting API filter expression. `page_size` defaults to 100
+and accepts 1–10,000. See the [Google API reference](https://developers.google.com/play/developer/reporting/reference/rest)
+for the metrics and dimensions available in each metric set.
+
+Example `query_vitals_metrics` arguments:
+
+```json
+{
+  "package_name": "com.example.myapp",
+  "metric_set": "crash_rate",
+  "start_time": "2026-06-01",
+  "end_time": "2026-06-08",
+  "metrics": ["userPerceivedCrashRate", "distinctUsers"],
+  "dimensions": ["versionCode"]
+}
+```
+
 ## Subscription Tools
 
 | Tool | Description |
