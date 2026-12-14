@@ -64,7 +64,7 @@ In Play Console, grant the service account the account-level **View app informat
 
 Use `installs` for install statistics, `store_performance` for store listing visitors and conversion, `estimated_sales` for estimated sales, or `earnings` for finalized earnings. Omit `package_name` and `breakdown` for both financial exports.
 
-The result includes `columns` and `rows` with the original CSV values. For another page, pass `next_offset` as `offset` and reuse `generation` and `csv_file` from the result. `csv_files` lists the available CSV members of an archive. A page has up to 200 rows, with an additional response-size limit. The tool accepts exports up to 32 MiB and expanded CSVs up to 64 MiB.
+The result includes `columns` and `rows` with the original CSV values. For another page, pass `next_page_token` as `page_token` and keep the other arguments, including `csv_file`, the same. Later pages read the same export generation, so rows stay consistent even if Google refreshes the report. `csv_files` lists the available CSV members of an archive. A page has up to 200 rows, with an additional response-size limit. The tool accepts exports up to 32 MiB and expanded CSVs up to 64 MiB.
 
 ## Subscription Tools
 

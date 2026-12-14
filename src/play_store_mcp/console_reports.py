@@ -8,7 +8,7 @@ import re
 import zipfile
 from datetime import date
 from itertools import islice
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NamedTuple, TypedDict
 
 ReportType = Literal["installs", "store_performance", "estimated_sales", "earnings"]
 ReportBreakdown = Literal[
@@ -45,14 +45,32 @@ _FINANCIAL_PATHS = {
 }
 
 
+class ReportSpec(NamedTuple):
+    """Which monthly export to read."""
+
+    report_type: ReportType
+    month: str
+    package_name: str | None = None
+    breakdown: ReportBreakdown | None = None
+
+
 class ReportPage(TypedDict):
     object_name: str
-    generation: NotRequired[str]
     csv_file: str
     csv_files: list[str]
     columns: list[str]
     rows: list[list[str]]
-    next_offset: int | None
+    next_page_token: str | None
+
+
+def parse_page_token(page_token: str | None) -> tuple[str | None, int]:
+    """Split a token from a previous page into the export generation and row offset."""
+    if page_token is None:
+        return None, 0
+    match = re.fullmatch(r"([0-9]+):([0-9]+)", page_token)
+    if match is None:
+        raise ValueError("page_token must be the next_page_token returned by a previous page.")
+    return match[1], int(match[2])
 
 
 def validate_bucket(bucket: str | None) -> str:
@@ -64,27 +82,22 @@ def validate_bucket(bucket: str | None) -> str:
     return bucket
 
 
-def report_object(
-    report_type: ReportType,
-    month: str,
-    package_name: str | None,
-    breakdown: ReportBreakdown | None,
-) -> str:
+def _month_key(month: str) -> str:
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
         raise ValueError("month must use YYYY-MM format.")
     try:
         date.fromisoformat(f"{month}-01")
     except ValueError as exc:
         raise ValueError("month must be a valid calendar month in YYYY-MM format.") from exc
-    month_key = month.replace("-", "")
+    return month.replace("-", "")
 
-    if report_type in _FINANCIAL_PATHS:
-        if package_name is not None or breakdown is not None:
-            raise ValueError(
-                "Financial exports cover the account. Omit package_name and breakdown."
-            )
-        return _FINANCIAL_PATHS[report_type].format(month=month_key)
 
+def _stats_object(
+    report_type: ReportType,
+    month_key: str,
+    package_name: str | None,
+    breakdown: ReportBreakdown | None,
+) -> str:
     if package_name is None:
         raise ValueError("package_name is required for app statistics reports.")
     dimension = breakdown or "country"
@@ -96,36 +109,61 @@ def report_object(
     return f"stats/{report_type}/{report_type}_{package_name}_{month_key}_{dimension}.csv"
 
 
+def report_object(
+    report_type: ReportType,
+    month: str,
+    package_name: str | None,
+    breakdown: ReportBreakdown | None,
+) -> str:
+    month_key = _month_key(month)
+    if report_type not in _FINANCIAL_PATHS:
+        return _stats_object(report_type, month_key, package_name, breakdown)
+    if package_name is not None or breakdown is not None:
+        raise ValueError("Financial exports cover the account. Omit package_name and breakdown.")
+    return _FINANCIAL_PATHS[report_type].format(month=month_key)
+
+
+def _csv_members(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    files = [info for info in archive.infolist() if info.filename.lower().endswith(".csv")]
+    if not files:
+        raise ValueError("The Google Play report archive has no CSV files.")
+    return files
+
+
+def _select_csv_member(
+    archive: zipfile.ZipFile, csv_file: str | None
+) -> tuple[bytes, str, list[str]]:
+    files = _csv_members(archive)
+    members = {info.filename: info for info in files}
+    selected = files[0] if csv_file is None else members.get(csv_file)
+    if selected is None:
+        raise ValueError(
+            "csv_file is missing from the export archive. Read it without csv_file to list members."
+        )
+    if selected.file_size > _MAX_CSV_BYTES:
+        raise ValueError("The expanded Play Console CSV exceeds the supported 64 MiB limit.")
+    return archive.read(selected), selected.filename, list(members)
+
+
 def _csv_content(
     data: bytes, object_name: str, csv_file: str | None
 ) -> tuple[bytes, str, list[str]]:
-    if not object_name.endswith(".zip"):
-        filename = object_name.rsplit("/", 1)[-1]
-        if csv_file is not None and csv_file != filename:
-            raise ValueError(f"This export contains only {filename}.")
-        return data, filename, [filename]
-
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        files = [info for info in archive.infolist() if info.filename.lower().endswith(".csv")]
-        if not files:
-            raise ValueError("The Google Play report archive has no CSV files.")
-        names = [info.filename for info in files]
-        selected = (
-            files[0]
-            if csv_file is None
-            else next((info for info in files if info.filename == csv_file), None)
-        )
-        if selected is None:
-            raise ValueError(
-                "csv_file is missing from the export archive. Read it without csv_file to list members."
-            )
-        if selected.file_size > _MAX_CSV_BYTES:
-            raise ValueError("The expanded Play Console CSV exceeds the supported 64 MiB limit.")
-        return archive.read(selected), selected.filename, names
+    if object_name.endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            return _select_csv_member(archive, csv_file)
+    filename = object_name.rsplit("/", 1)[-1]
+    if csv_file is not None and csv_file != filename:
+        raise ValueError(f"This export contains only {filename}.")
+    return data, filename, [filename]
 
 
 def read_report_page(
-    data: bytes, object_name: str, offset: int, limit: int, csv_file: str | None
+    data: bytes,
+    object_name: str,
+    generation: str,
+    offset: int,
+    limit: int,
+    csv_file: str | None,
 ) -> ReportPage:
     """Preserve the original report headers and cells, including decimal precision."""
     try:
@@ -158,5 +196,5 @@ def read_report_page(
         "csv_files": filenames,
         "columns": columns,
         "rows": rows,
-        "next_offset": next_offset,
+        "next_page_token": None if next_offset is None else f"{generation}:{next_offset}",
     }

@@ -30,8 +30,9 @@ from play_store_mcp.client import (
     PlayStoreClient,
     PlayStoreClientError,
 )
-from play_store_mcp.console_reports import (  # noqa: TC001 - FastMCP resolves tool input types
+from play_store_mcp.console_reports import (
     ReportBreakdown,
+    ReportSpec,
     ReportType,
 )
 from play_store_mcp.failure_log import FailureLogMiddleware
@@ -585,11 +586,10 @@ def get_play_console_report(
     month: str,
     package_name: str | None = None,
     breakdown: ReportBreakdown | None = None,
-    bucket: str | None = None,
-    offset: int = 0,
-    limit: int = 50,
     csv_file: str | None = None,
-    generation: str | None = None,
+    bucket: str | None = None,
+    limit: int = 50,
+    page_token: str | None = None,
 ) -> dict[str, Any]:
     """Read monthly Google Play installs, store conversion, estimated sales, or earnings reports.
 
@@ -599,27 +599,22 @@ def get_play_console_report(
         package_name: Required for installs and store_performance. Omit for financial reports
         breakdown: Defaults to country for app reports. Store performance also supports traffic_source.
             Installs also supports overview, app_version, carrier, device, language, and os_version
-        bucket: Bucket from the report's Cloud Storage URI. Defaults to PLAY_STORE_MCP_REPORT_BUCKET
-        offset: Number of CSV data rows to skip (the first page starts at zero)
-        limit: Maximum rows to return (1-200, default 50)
         csv_file: Archive member to read when the export has multiple CSV files. Defaults to the first
-        generation: Object generation from the first response to keep subsequent pages consistent
+        bucket: Bucket from the report's Cloud Storage URI. Defaults to PLAY_STORE_MCP_REPORT_BUCKET
+        limit: Maximum rows to return (1-200, default 50)
+        page_token: next_page_token from a previous page. Keep all other parameters the same
 
     Returns:
-        Original CSV columns and rows, archive member names, object generation, and next_offset
-        if there are more rows. Estimated sales and earnings are account-wide exports.
+        Original CSV columns and rows, archive member names, and next_page_token if there are
+        more rows. Estimated sales and earnings are account-wide exports.
     """
     return dict(
         get_client_from_context().get_play_console_report(
-            report_type,
-            month,
-            package_name=package_name,
-            breakdown=breakdown,
-            bucket=bucket,
-            offset=offset,
-            limit=limit,
+            ReportSpec(report_type, month, package_name, breakdown),
             csv_file=csv_file,
-            generation=generation,
+            bucket=bucket,
+            limit=limit,
+            page_token=page_token,
         )
     )
 

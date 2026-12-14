@@ -28,6 +28,7 @@ from play_store_mcp.console_reports import (
     MAX_DOWNLOAD_BYTES,
     MAX_PAGE_ROWS,
     STORAGE_READ_ONLY_SCOPE,
+    parse_page_token,
     read_report_page,
     report_object,
     validate_bucket,
@@ -87,7 +88,7 @@ if TYPE_CHECKING:
     from googleapiclient._apis.androidpublisher.v3 import AndroidPublisherResource
     from googleapiclient._apis.storage.v1 import StorageResource
 
-    from play_store_mcp.console_reports import ReportBreakdown, ReportPage, ReportType
+    from play_store_mcp.console_reports import ReportPage, ReportSpec
 
 logger = structlog.get_logger(__name__)
 
@@ -273,6 +274,9 @@ def _error_info_code(detail: Any) -> str | None:
         return None
     code = detail.get("reason")
     return code if isinstance(code, str) and code else None
+
+
+_REPORT_TOO_LARGE = "The Play Console export exceeds the supported 32 MiB download limit."
 
 
 def _console_report_http_error(error: HttpError) -> PlayStoreClientError:
@@ -568,6 +572,12 @@ class PlayStoreClient:
         )
         self._service: AndroidPublisherResource | None = None
         self._storage_service: StorageResource | None = None
+        # The last Play Console export read, keyed by (bucket, object, generation).
+        # A generation's bytes never change, so later pages reuse them instead of
+        # downloading the whole export again. Clients are per credential source,
+        # so one caller never sees an export read with another's credentials.
+        self._report_cache: tuple[tuple[str, str, str], bytes] | None = None
+        self._report_cache_lock = threading.Lock()
         # Serializes API I/O on this client's single (non-thread-safe) httplib2
         # transport. The shared fallback client is used across concurrent tool
         # worker threads; per-request header clients each get their own lock.
@@ -825,56 +835,59 @@ class PlayStoreClient:
                 )
             return self._storage_service  # type: ignore[return-value]
 
+    def _cached_report(self, key: tuple[str, str, str]) -> bytes | None:
+        with self._report_cache_lock:
+            if self._report_cache is not None and self._report_cache[0] == key:
+                return self._report_cache[1]
+            return None
+
+    def _report_export(self, bucket: str, name: str, generation: str | None) -> tuple[bytes, str]:
+        """Return an export's bytes and generation, downloading only on a cache miss."""
+        if generation is not None and (data := self._cached_report((bucket, name, generation))):
+            return data, generation
+        objects = self._get_storage_service().objects()
+        metadata = self._execute(
+            objects.get(bucket=bucket, object=name, fields="generation,size", generation=generation)
+        )
+        # Fetch the generation checked here even if Google refreshes the export.
+        generation = str(metadata["generation"])
+        key = (bucket, name, generation)
+        if (data := self._cached_report(key)) is not None:
+            return data, generation
+        if int(metadata["size"]) > MAX_DOWNLOAD_BYTES:
+            raise PlayStoreClientError(_REPORT_TOO_LARGE)
+        data = self._execute(objects.get_media(bucket=bucket, object=name, generation=generation))
+        if len(data) > MAX_DOWNLOAD_BYTES:
+            raise PlayStoreClientError(_REPORT_TOO_LARGE)
+        with self._report_cache_lock:
+            self._report_cache = (key, data)
+        return data, generation
+
     def get_play_console_report(
         self,
-        report_type: ReportType,
-        month: str,
+        report: ReportSpec,
         *,
-        package_name: str | None = None,
-        breakdown: ReportBreakdown | None = None,
-        bucket: str | None = None,
-        offset: int = 0,
-        limit: int = 50,
         csv_file: str | None = None,
-        generation: str | None = None,
+        bucket: str | None = None,
+        limit: int = 50,
+        page_token: str | None = None,
     ) -> ReportPage:
         """Read a page of rows from a Google Play Console CSV or ZIP export."""
-        if package_name is not None and (errors := self.validate_package_name(package_name)):
+        if report.package_name is not None and (
+            errors := self.validate_package_name(report.package_name)
+        ):
             raise PlayStoreClientError(errors[0].message)
-        if offset < 0 or not 1 <= limit <= MAX_PAGE_ROWS:
-            raise PlayStoreClientError(
-                f"offset must be nonnegative and limit must be 1-{MAX_PAGE_ROWS}."
-            )
-        if generation is not None and not re.fullmatch(r"[0-9]+", generation):
-            raise PlayStoreClientError("generation must be the value returned by a previous page.")
+        if not 1 <= limit <= MAX_PAGE_ROWS:
+            raise PlayStoreClientError(f"limit must be 1-{MAX_PAGE_ROWS}.")
 
         try:
+            generation, offset = parse_page_token(page_token)
             bucket = validate_bucket(
                 bucket if bucket is not None else os.getenv("PLAY_STORE_MCP_REPORT_BUCKET")
             )
-            name = report_object(report_type, month, package_name, breakdown)
-            objects = self._get_storage_service().objects()
-            metadata = self._execute(
-                objects.get(
-                    bucket=bucket, object=name, fields="generation,size", generation=generation
-                )
-            )
-            if int(metadata["size"]) > MAX_DOWNLOAD_BYTES:
-                raise PlayStoreClientError(
-                    "The Play Console export exceeds the supported 32 MiB download limit."
-                )
-            # Fetch the same generation checked above even if Google refreshes the export.
-            generation = metadata["generation"]
-            data: bytes = self._execute(
-                objects.get_media(bucket=bucket, object=name, generation=generation)
-            )
-            if len(data) > MAX_DOWNLOAD_BYTES:
-                raise PlayStoreClientError(
-                    "The Play Console export exceeds the supported 32 MiB download limit."
-                )
-            result = read_report_page(data, name, offset, limit, csv_file)
-            result["generation"] = generation
-            return result
+            name = report_object(*report)
+            data, generation = self._report_export(bucket, name, generation)
+            return read_report_page(data, name, generation, offset, limit, csv_file)
         except HttpError as exc:
             raise _console_report_http_error(exc) from exc
         except _STORAGE_CONNECTION_ERRORS as exc:
