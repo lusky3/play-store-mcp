@@ -11,17 +11,21 @@ from googleapiclient.discovery import build
 
 from play_store_mcp import server
 from play_store_mcp.client import SCOPES, PlayStoreClient, PlayStoreClientError
-from play_store_mcp.models import VitalsMetricSet
+from play_store_mcp.models import VitalsMetricSet, VitalsQuery, VitalsTimeline
 
 PACKAGE = "com.example.myapp"
 REPORTING_SCOPE = "https://www.googleapis.com/auth/playdeveloperreporting"
+DAILY_TIMELINE = VitalsTimeline(start_time="2026-06-01", end_time="2026-06-03")
 DAILY_QUERY = {
     "package_name": PACKAGE,
     "metric_set": "crash_rate",
-    "start_time": "2026-06-01",
-    "end_time": "2026-06-03",
+    "timeline": {"start_time": "2026-06-01", "end_time": "2026-06-03"},
     "metrics": ["userPerceivedCrashRate"],
 }
+
+
+def daily_query(**fields: object) -> VitalsQuery:
+    return VitalsQuery(timeline=DAILY_TIMELINE, metrics=["userPerceivedCrashRate"], **fields)
 
 
 @pytest.fixture
@@ -77,13 +81,14 @@ def test_vitals_query_uses_bundled_api_and_continuation_token(reporting_http: Ma
     ]
     client = PlayStoreClient()
     options = {
-        **DAILY_QUERY,
         "page_size": 1,
         "dimensions": ["versionCode"],
-        "filter": "versionCode = 42",
+        "filter_expression": "versionCode = 42",
     }
-    first = client.query_vitals_metrics(**options)
-    second = client.query_vitals_metrics(**options, page_token=first.next_page_token)
+    first = client.query_vitals_metrics(PACKAGE, "crash_rate", daily_query(**options))
+    second = client.query_vitals_metrics(
+        PACKAGE, "crash_rate", daily_query(**options, page_token=first.next_page_token)
+    )
     assert first.model_dump() == {"rows": [row], "next_page_token": "next"}
     assert second.model_dump() == {"rows": [], "next_page_token": None}
 
@@ -109,13 +114,11 @@ def test_vitals_query_uses_bundled_api_and_continuation_token(reporting_http: Ma
 
 
 def test_vitals_hourly_query_uses_aligned_utc(reporting_http: MagicMock) -> None:
+    timeline = VitalsTimeline(
+        start_time="2026-06-01T23:00Z", end_time="2026-06-02T00:00Z", aggregation_period="HOURLY"
+    )
     PlayStoreClient().query_vitals_metrics(
-        PACKAGE,
-        "anr_rate",
-        "2026-06-01T23:00Z",
-        "2026-06-02T00:00Z",
-        ["anrRate"],
-        aggregation_period="HOURLY",
+        PACKAGE, "anr_rate", VitalsQuery(timeline=timeline, metrics=["anrRate"])
     )
     timeline = json.loads(reporting_http.request.call_args.kwargs["body"])["timelineSpec"]
     assert timeline == {
@@ -139,8 +142,9 @@ def test_invalid_vitals_boundaries_fail_before_http(
     start: str, end: str, period: str, error: str, reporting_http: MagicMock
 ) -> None:
     with pytest.raises(PlayStoreClientError, match=error):
+        timeline = VitalsTimeline(start_time=start, end_time=end, aggregation_period=period)
         PlayStoreClient().query_vitals_metrics(
-            PACKAGE, "crash_rate", start, end, ["crashRate"], period
+            PACKAGE, "crash_rate", VitalsQuery(timeline=timeline, metrics=["crashRate"])
         )
     reporting_http.request.assert_not_called()
 
@@ -186,7 +190,7 @@ def test_vitals_post_retries_on_transient_google_failure(reporting_http: MagicMo
         (httplib2.Response({"status": "503"}), b"{}"),
         (httplib2.Response({"status": "200"}), b"{}"),
     ]
-    assert PlayStoreClient().query_vitals_metrics(**DAILY_QUERY).rows == []
+    assert PlayStoreClient().query_vitals_metrics(PACKAGE, "crash_rate", daily_query()).rows == []
     assert reporting_http.request.call_count == 2
 
 

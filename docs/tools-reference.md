@@ -55,7 +55,7 @@ in the service account's Google Cloud project and grant **View app information
 | Tool | Description |
 |---|---|
 | `get_vitals_freshness(package_name, metric_set)` | Return Google's freshness metadata. Use the relevant `freshnessInfo.freshnesses[].latestEndTime` as the exclusive query end. |
-| `query_vitals_metrics(package_name, metric_set, start_time, end_time, metrics, ...)` | Return `rows` and `next_page_token`. Repeat the same request with that token as `page_token` to continue. |
+| `query_vitals_metrics(package_name, metric_set, timeline, metrics, ...)` | Return `rows` and `next_page_token`. Repeat the same request with that token as `page_token` to continue. |
 
 | `metric_set` | Example metric |
 |---|---|
@@ -70,11 +70,12 @@ in the service account's Google Cloud project and grant **View app information
 | `anon_rss_and_swap_memory_usage` | `anonRssAndSwapMemoryUsageP95` |
 | `bitmap_memory_usage` | `bitmapMemoryUsageP95` |
 
-`start_time` is inclusive and `end_time` is exclusive. The default aggregation
-period is `DAILY`, which uses calendar dates (`YYYY-MM-DD`) in
-`America/Los_Angeles`. For metric sets that support `HOURLY`, use UTC hours
-(`YYYY-MM-DDTHH:00Z`). The optional `dimensions` list groups rows, and `filter`
-accepts a Google Reporting API filter expression. `page_size` defaults to 100
+`timeline` holds `start_time` (inclusive), `end_time` (exclusive) and
+`aggregation_period`. The default aggregation period is `DAILY`, which uses
+calendar dates (`YYYY-MM-DD`) in `America/Los_Angeles`. For metric sets that
+support `HOURLY`, set `aggregation_period` to `HOURLY` and use UTC hours
+(`YYYY-MM-DDTHH:00Z`). The optional `dimensions` list groups rows, and
+`filter_expression` accepts a Google Reporting API filter expression. `page_size` defaults to 100
 and accepts 1–10,000. See the [Google API reference](https://developers.google.com/play/developer/reporting/reference/rest)
 for the metrics and dimensions available in each metric set.
 
@@ -84,8 +85,7 @@ Example `query_vitals_metrics` arguments:
 {
   "package_name": "com.example.myapp",
   "metric_set": "crash_rate",
-  "start_time": "2026-06-01",
-  "end_time": "2026-06-08",
+  "timeline": {"start_time": "2026-06-01", "end_time": "2026-06-08"},
   "metrics": ["userPerceivedCrashRate", "distinctUsers"],
   "dimensions": ["versionCode"]
 }

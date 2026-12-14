@@ -72,11 +72,10 @@ from play_store_mcp.models import (
     TrackReleaseSummary,
     User,
     ValidationResult,
-    VitalsAggregationPeriod,
-    VitalsMetrics,
     VitalsMetricSet,
     VitalsMetricsPage,
-    VitalsPageSize,
+    VitalsQuery,
+    VitalsTimeline,
     VoidedPurchase,
 )
 
@@ -286,10 +285,9 @@ def _error_info_code(detail: Any) -> str | None:
     return code if isinstance(code, str) and code else None
 
 
-def _vitals_timeline(
-    start_time: str, end_time: str, aggregation_period: VitalsAggregationPeriod
-) -> dict[str, Any]:
+def _vitals_timeline(timeline: VitalsTimeline) -> dict[str, Any]:
     """Translate aligned calendar dates or UTC hours to a Reporting API timeline."""
+    aggregation_period = timeline.aggregation_period
     if aggregation_period == "DAILY":
         date_format, expected_format = "%Y-%m-%d", "YYYY-MM-DD"
     elif aggregation_period == "HOURLY":
@@ -297,6 +295,7 @@ def _vitals_timeline(
     else:
         raise PlayStoreClientError("aggregation_period must be DAILY or HOURLY")
 
+    start_time, end_time = timeline.start_time, timeline.end_time
     try:
         start = datetime.strptime(start_time, date_format)
         end = datetime.strptime(end_time, date_format)
@@ -917,30 +916,20 @@ class PlayStoreClient:
             ) from e
 
     def query_vitals_metrics(
-        self,
-        package_name: str,
-        metric_set: VitalsMetricSet,
-        start_time: str,
-        end_time: str,
-        metrics: VitalsMetrics,
-        aggregation_period: VitalsAggregationPeriod = "DAILY",
-        dimensions: list[str] | None = None,
-        filter: str | None = None,
-        page_size: VitalsPageSize = 100,
-        page_token: str | None = None,
+        self, package_name: str, metric_set: VitalsMetricSet, query: VitalsQuery
     ) -> VitalsMetricsPage:
         """Query one page of Android vitals metrics."""
         body: dict[str, Any] = {
-            "timelineSpec": _vitals_timeline(start_time, end_time, aggregation_period),
-            "metrics": metrics,
-            "pageSize": page_size,
+            "timelineSpec": _vitals_timeline(query.timeline),
+            "metrics": query.metrics,
+            "pageSize": query.page_size,
         }
-        if dimensions is not None:
-            body["dimensions"] = dimensions
-        if filter is not None:
-            body["filter"] = filter
-        if page_token is not None:
-            body["pageToken"] = page_token
+        if query.dimensions is not None:
+            body["dimensions"] = query.dimensions
+        if query.filter_expression is not None:
+            body["filter"] = query.filter_expression
+        if query.page_token is not None:
+            body["pageToken"] = query.page_token
 
         try:
             resource, name = self._vitals_metric_set(package_name, metric_set)
