@@ -30,6 +30,11 @@ from play_store_mcp.client import (
     PlayStoreClient,
     PlayStoreClientError,
 )
+from play_store_mcp.console_reports import (
+    ReportBreakdown,
+    ReportSpec,
+    ReportType,
+)
 from play_store_mcp.failure_log import FailureLogMiddleware
 from play_store_mcp.models import (
     VitalsMetrics,
@@ -575,6 +580,50 @@ def get_review(
     )
 
     return review.model_dump()
+
+
+# =============================================================================
+# Play Console Bulk Reports
+# =============================================================================
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def get_play_console_report(
+    report_type: ReportType,
+    month: str,
+    package_name: str | None = None,
+    breakdown: ReportBreakdown | None = None,
+    csv_file: str | None = None,
+    bucket: str | None = None,
+    limit: int = 50,
+    page_token: str | None = None,
+) -> dict[str, Any]:
+    """Read monthly Google Play installs, store conversion, estimated sales, or earnings reports.
+
+    Args:
+        report_type: installs, store_performance, estimated_sales, or earnings
+        month: Report month in YYYY-MM format
+        package_name: Required for installs and store_performance. Omit for financial reports
+        breakdown: Defaults to country for app reports. Store performance also supports traffic_source.
+            Installs also supports overview, app_version, carrier, device, language, and os_version
+        csv_file: Archive member to read when the export has multiple CSV files. Defaults to the first
+        bucket: Bucket from the report's Cloud Storage URI. Defaults to PLAY_STORE_MCP_REPORT_BUCKET
+        limit: Maximum rows to return (1-200, default 50)
+        page_token: next_page_token from a previous page. Keep all other parameters the same
+
+    Returns:
+        Original CSV columns and rows, archive member names, and next_page_token if there are
+        more rows. Estimated sales and earnings are account-wide exports.
+    """
+    return dict(
+        get_client_from_context().get_play_console_report(
+            ReportSpec(report_type, month, package_name, breakdown),
+            csv_file=csv_file,
+            bucket=bucket,
+            limit=limit,
+            page_token=page_token,
+        )
+    )
 
 
 # =============================================================================
