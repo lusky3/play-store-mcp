@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 - Pydantic needs this at runtime
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -13,6 +13,56 @@ _DESC_ERROR = "Error details if failed"
 _DESC_PURCHASE_TOKEN = "Purchase token"  # noqa: S105 # nosec B105 — field description; not a credential
 _DESC_ORDER_ID = "Order ID"
 _DESC_SUCCESS = "Whether the action succeeded"
+
+
+VitalsMetricSet = Literal[
+    "crash_rate",
+    "anr_rate",
+    "slow_start_rate",
+    "slow_rendering_rate",
+    "excessive_wakeup_rate",
+    "stuck_background_wakelock_rate",
+    "error_count",
+    "lmk_rate",
+    "anon_rss_and_swap_memory_usage",
+    "bitmap_memory_usage",
+]
+VitalsAggregationPeriod = Literal["DAILY", "HOURLY"]
+VitalsPageSize = Annotated[int, Field(ge=1, le=10_000)]
+VitalsMetrics = Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]
+
+
+class VitalsTimeline(BaseModel):
+    """The time range of a vitals query, mirroring Google's ``timelineSpec``."""
+
+    start_time: str = Field(
+        description="Inclusive start: YYYY-MM-DD for DAILY or YYYY-MM-DDTHH:00Z for HOURLY"
+    )
+    end_time: str = Field(description="Exclusive end, in the same format as start_time")
+    aggregation_period: VitalsAggregationPeriod = Field(
+        "DAILY",
+        description="DAILY in America/Los_Angeles or HOURLY in UTC where supported",
+    )
+
+
+class VitalsQuery(BaseModel):
+    """What to read from one metric set: time range, metrics, grouping and page."""
+
+    timeline: VitalsTimeline
+    metrics: VitalsMetrics
+    dimensions: list[str] | None = None
+    filter_expression: str | None = None
+    page_size: VitalsPageSize = 100
+    page_token: str | None = None
+
+
+class VitalsMetricsPage(BaseModel):
+    """One page of Android vitals metric rows."""
+
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    next_page_token: str | None = Field(
+        None, description="Opaque token for the next page, if available"
+    )
 
 
 class OperationResult(BaseModel):

@@ -263,6 +263,19 @@ Add to `.kiro/settings/mcp.json`:
 | `get_reviews` | Fetch recent reviews with optional filters |
 | `reply_to_review` | Reply to a user review |
 
+### Android Vitals Tools
+
+| Tool | Description |
+| --- | --- |
+| `get_vitals_freshness` | Check the latest available data for an Android vitals metric set |
+| `query_vitals_metrics` | Query crashes, ANRs, startup, rendering, battery, memory, and error metrics |
+
+Enable the Google Play Developer Reporting API in the service account's Google Cloud
+project. The service account needs **View app information (read-only)** for the app in
+Play Console. The tools use the existing credentials with a dedicated Reporting API
+scope. See [Android vitals tools](docs/tools-reference.md#android-vitals-tools) for
+parameters and an example.
+
 ### Subscription Tools
 
 | Tool | Description |
