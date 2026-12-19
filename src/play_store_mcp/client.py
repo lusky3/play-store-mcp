@@ -20,9 +20,10 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import structlog
 from google.auth.exceptions import GoogleAuthError
 from google.oauth2 import service_account
+from google_auth_httplib2 import AuthorizedHttp
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
-from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
+from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload, MediaUpload, build_http
 
 from play_store_mcp.console_reports import (
     MAX_DOWNLOAD_BYTES,
@@ -128,6 +129,11 @@ _ResultT = TypeVar("_ResultT", bound=OperationResult)
 MAX_RETRIES = 3
 INITIAL_BACKOFF = 1.0  # seconds
 MAX_BACKOFF = 32.0  # seconds
+
+# Google answers the last chunk of an upload only after it has processed the
+# file, which takes longer than googleapiclient's 60-second default for a large
+# app bundle.
+UPLOAD_TIMEOUT = 600.0  # seconds
 
 # Standard tracks, and the form-factor track prefixes
 # (developers.google.com/android-publisher/tracks) used as
@@ -1080,12 +1086,26 @@ class PlayStoreClient:
             # backoff sleep between attempts, so retries don't serialize waits.
             with self._http_lock:
                 try:
+                    if isinstance(getattr(request, "resumable", None), MediaUpload):
+                        return self._execute_upload(request)
                     return request.execute()
                 except _TRANSPORT_ERRORS:
                     self._drop_pooled_connections(request)
                     raise
 
         return _run_with_backoff(_locked_execute, retry_server_errors=retry_ambiguous)
+
+    @staticmethod
+    def _execute_upload(request: Any) -> Any:
+        """Execute a media upload on its own transport with ``UPLOAD_TIMEOUT``.
+
+        The shared transport keeps the short default, so a dead connection
+        still fails fast for every other call.
+        """
+        http = build_http()
+        http.timeout = UPLOAD_TIMEOUT
+        with contextlib.closing(AuthorizedHttp(request.http.credentials, http=http)) as upload_http:
+            return request.execute(http=upload_http)
 
     def _drop_pooled_connections(self, request: Any) -> None:
         """Close the transport's pooled connections after a transport error.

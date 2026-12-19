@@ -41,6 +41,7 @@ dependencies = [
     "fastmcp[code-mode]>=4.0.0,<5.0",
     "google-api-python-client>=2.203.0",
     "google-auth>=2.40.0",
+    "google-auth-httplib2>=0.2.0",
     "pydantic>=2.10.0",
     "structlog>=25.0.0",
     # pyjwt is a transitive dependency (via mcp). Declared directly with a
@@ -177,6 +178,7 @@ module = [
     "googleapiclient.*",
     "google.oauth2.*",
     "google.auth.*",
+    "google_auth_httplib2.*",
     "mcp.*",
 ]
 ignore_missing_imports = true
