@@ -37,6 +37,7 @@ Tools follow one of two conventions, depending on what they return:
 | [`upload_image`](tools/store-listings.md#upload_image) | Upload a store-listing image (PNG/JPEG) and commit the edit (write) |
 | [`delete_image`](tools/store-listings.md#delete_image) | Delete a single store-listing image by ID (write) |
 | [`delete_all_images`](tools/store-listings.md#delete_all_images) | Delete all store-listing images for a language and image type (write) |
+| [`replace_listing_images`](tools/store-listings.md#replace_listing_images) | Replace whole sets of store-listing images across languages in one edit (write) |
 
 ## Review Tools
 

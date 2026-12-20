@@ -616,3 +616,88 @@ def test_tool_delete_all_images(monkeypatch):
         language="en-US",
         image_type="phoneScreenshots",
     )
+
+
+# ---------------------------------------------------------------------------
+# replace_listing_images (WRITE — many sets, one commit)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def image_files(tmp_path):
+    paths = []
+    for name in ("1.png", "2.png", "3.png"):
+        path = tmp_path / name
+        path.write_bytes(b"png")
+        paths.append(str(path))
+    return paths
+
+
+def test_replace_listing_images_commits_every_set_once(monkeypatch, image_files):
+    one, two, three = image_files
+    service = MagicMock()
+    _prime_edit(service)
+    _images(service).deleteall.return_value.execute.return_value = {"deleted": [{"id": "a"}]}
+    _images(service).upload.return_value.execute.return_value = {"image": {"id": "x"}}
+    monkeypatch.setattr(client_module, "MediaFileUpload", lambda path, **_: path)
+
+    result = _client(service).replace_listing_images(
+        "com.example.app",
+        {"en-US": {"phoneScreenshots": [two, one]}, "uk": {"tenInchScreenshots": [three]}},
+    )
+
+    assert (result.success, result.deleted_count, result.uploaded_count) == (True, 2, 3)
+    steps = [
+        (name, kw["language"], kw["imageType"], kw.get("media_body"))
+        for name, _, kw in _images(service).method_calls
+        if name in ("deleteall", "upload")
+    ]
+    assert steps == [
+        ("deleteall", "en-US", "phoneScreenshots", None),
+        ("upload", "en-US", "phoneScreenshots", two),
+        ("upload", "en-US", "phoneScreenshots", one),
+        ("deleteall", "uk", "tenInchScreenshots", None),
+        ("upload", "uk", "tenInchScreenshots", three),
+    ]
+    _edits(service).insert.assert_called_once()
+    _edits(service).commit.assert_called_once()
+    _edits(service).delete.assert_not_called()
+
+
+def test_replace_listing_images_failure_commits_nothing(image_files):
+    service = MagicMock()
+    _prime_edit(service)
+    _images(service).deleteall.return_value.execute.return_value = {}
+    _images(service).upload.return_value.execute.side_effect = [
+        {"image": {"id": "x"}},
+        _make_http_error("bad image"),
+    ]
+
+    result = _client(service).replace_listing_images(
+        "com.example.app", {"en-US": {"phoneScreenshots": image_files}}
+    )
+
+    assert result.success is False
+    assert "bad image" in (result.error or "")
+    assert result.uploaded_count == 0
+    _edits(service).commit.assert_not_called()
+    _edits(service).delete.assert_called_once_with(packageName="com.example.app", editId="edit-123")
+
+
+@pytest.mark.parametrize(
+    ("images", "message"),
+    [
+        ({}, "No images given"),
+        ({"en-US": {"posters": ["x.png"]}}, "Invalid image_type 'posters'"),
+        ({"en-US": {"icon": []}}, "No images given for en-US icon"),
+        ({"en-US": {"icon": ["/missing/icon.png"]}}, "Image file not found: /missing/icon.png"),
+    ],
+)
+def test_replace_listing_images_checks_input_before_opening_an_edit(images, message):
+    service = MagicMock()
+
+    result = _client(service).replace_listing_images("com.example.app", images)
+
+    assert result.success is False
+    assert message in (result.error or "")
+    _edits(service).insert.assert_not_called()

@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `replace_listing_images` tool: replaces whole sets of store-listing images,
+  across languages and image types, in a single edit. A full refresh commits
+  once instead of once per image, and a failure leaves the live listing as it was.
 - `list_track_releases` tool: lists a track's releases with their review state
   (`DRAFT`, `NOT_SENT_FOR_REVIEW`, `IN_REVIEW`, `APPROVED_NOT_PUBLISHED`,
   `NOT_APPROVED`, `PUBLISHED`) via `applications.tracks.releases.list`. Read-only,
