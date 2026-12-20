@@ -352,6 +352,14 @@ class ImageDeleteResult(OperationResult):
     deleted_count: int = Field(0, description="Number of images deleted")
 
 
+class ListingImagesReplaceResult(OperationResult):
+    """Result of replacing sets of store-listing images in one edit."""
+
+    package_name: str = Field(..., description=_DESC_PACKAGE_NAME)
+    deleted_count: int = Field(0, description="Number of images deleted")
+    uploaded_count: int = Field(0, description="Number of images uploaded")
+
+
 class BatchDeploymentResult(BaseModel):
     """Result of batch deployment to multiple tracks."""
 

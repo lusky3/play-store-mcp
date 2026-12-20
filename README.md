@@ -255,6 +255,7 @@ Add to `.kiro/settings/mcp.json`:
 | `get_listing` | Get store listing for a specific language |
 | `update_listing` | Update store listing (title, descriptions, video) |
 | `list_all_listings` | List all store listings for all languages |
+| `replace_listing_images` | Replace whole sets of store listing images, across languages, as one change |
 
 ### Review Tools
 
