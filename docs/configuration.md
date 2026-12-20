@@ -273,6 +273,8 @@ The client automatically retries failed API calls with exponential backoff:
 - After a connection-level failure the client discards its pooled connections, so the
   next call opens a fresh one instead of reusing a dead socket
 - Maximum 3 retries per request
+- Calls time out after 60 seconds without a response; file uploads wait up to 10 minutes,
+  because Google processes the file before answering
 - Backoff starts at 1 second, doubles each retry (max 32 seconds)
 - Random jitter is added to prevent thundering herd
 
