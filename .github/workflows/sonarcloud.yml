@@ -12,9 +12,12 @@ permissions:
 jobs:
   sonarcloud:
     name: SonarCloud Analysis
-    # Fork pull requests get no repository secrets, so this cannot pass for them.
+    # Fork pull requests get no OIDC token, so this cannot pass for them.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write # Exchanged for a short-lived SonarQube Cloud token
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -41,10 +44,13 @@ jobs:
       - name: Run tests with coverage
         run: uv run pytest --cov=src/play_store_mcp --cov-report=xml:coverage.xml
 
+      - name: Authenticate to SonarQube Cloud (OIDC)
+        # The pinned commit SHA is mistaken for an API key.
+        # nosemgrep: generic.secrets.security.detected-sonarqube-docs-api-key.detected-sonarqube-docs-api-key
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
             -Dsonar.organization=lusk
