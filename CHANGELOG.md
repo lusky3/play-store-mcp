@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-app-products-only result.
 
 ### Fixed
+- Uploading a large app bundle no longer fails with `The read operation timed
+  out`. Google answers the last chunk only after it has processed the file,
+  which can exceed the default 60-second read timeout, so file uploads now wait
+  up to 10 minutes. Other calls keep the 60-second timeout.
 - The `validate_package_name`, `validate_track` and `validate_listing_text` tools
   now match Play's current rules: package-name segments may contain upper-case
   letters, the app title limit is 30 characters (was 50), and
