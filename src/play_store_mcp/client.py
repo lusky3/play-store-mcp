@@ -56,6 +56,7 @@ from play_store_mcp.models import (
     InAppProductActionResult,
     InternalAppSharingArtifact,
     Listing,
+    ListingImagesReplaceResult,
     ListingUpdateResult,
     OneTimeProduct,
     OneTimeProductActionResult,
@@ -409,6 +410,33 @@ def _validate_image_type(image_type: str) -> None:
         raise PlayStoreClientError(
             f"Invalid image_type '{image_type}'; must be one of: {', '.join(_IMAGE_TYPES[1:])}"
         )
+
+
+def _validated_image_sets(
+    images: dict[str, dict[str, list[str]]],
+) -> list[tuple[str, str, list[str]]]:
+    """Flatten ``{language: {image_type: [path]}}`` and check it before any API call.
+
+    Raises:
+        PlayStoreClientError: naming the first invalid type, empty set or missing file.
+    """
+    image_sets = [
+        (language, image_type, paths)
+        for language, by_type in images.items()
+        for image_type, paths in by_type.items()
+    ]
+    if not image_sets:
+        raise PlayStoreClientError("No images given")
+    for language, image_type, paths in image_sets:
+        _validate_image_type(image_type)
+        if not paths:
+            raise PlayStoreClientError(
+                f"No images given for {language} {image_type}; use delete_all_images to clear it"
+            )
+        for path in paths:
+            if not Path(path).is_file():
+                raise PlayStoreClientError(f"Image file not found: {path}")
+    return image_sets
 
 
 def _with_legacy_iap_hint(message: str) -> str:
@@ -5444,6 +5472,35 @@ class PlayStoreClient:
         finally:
             self._delete_edit(package_name, edit_id)
 
+    def _upload_image_to_edit(
+        self,
+        package_name: str,
+        edit_id: str,
+        language: str,
+        image_type: str,
+        image_path: str,
+    ) -> dict[str, Any]:
+        """Append one image to an open edit, without committing it.
+
+        Returns the API's Image resource.
+        """
+        mimetype = "image/png" if image_path.lower().endswith(".png") else "image/jpeg"
+        media = MediaFileUpload(image_path, mimetype=mimetype, resumable=True)
+        data = self._execute(
+            self._get_service()
+            .edits()
+            .images()
+            .upload(
+                packageName=package_name,
+                editId=edit_id,
+                language=language,
+                imageType=image_type,
+                media_body=media,
+            )
+        )
+        image: dict[str, Any] = data.get("image") or {}
+        return image
+
     def upload_image(
         self,
         package_name: str,
@@ -5474,25 +5531,13 @@ class PlayStoreClient:
             image_type=image_type,
             image_path=image_path,
         )
-        service = self._get_service()
         edit_id = self._create_edit(package_name)
 
         try:
-            mimetype = "image/png" if image_path.lower().endswith(".png") else "image/jpeg"
-            media = MediaFileUpload(image_path, mimetype=mimetype, resumable=True)
-            data = self._execute(
-                service.edits()
-                .images()
-                .upload(
-                    packageName=package_name,
-                    editId=edit_id,
-                    language=language,
-                    imageType=image_type,
-                    media_body=media,
-                )
+            image = self._upload_image_to_edit(
+                package_name, edit_id, language, image_type, image_path
             )
             self._commit_edit(package_name, edit_id)
-            image = data.get("image") or {}
             return self._parse_app_image(package_name, language, image_type, image)
         except HttpError as e:
             self._logger.exception("Failed to upload image", error=str(e))
@@ -5630,6 +5675,69 @@ class PlayStoreClient:
                 language=language,
                 image_type=image_type,
                 deleted_count=0,
+            )
+
+    def replace_listing_images(
+        self,
+        package_name: str,
+        images: dict[str, dict[str, list[str]]],
+    ) -> ListingImagesReplaceResult:
+        """Replace whole sets of store-listing images in a single edit.
+
+        Each named language and image type is cleared and refilled in the given
+        order. Sets that are not named keep their images. Everything is committed
+        at once, so a failure anywhere leaves the live listing as it was.
+
+        Args:
+            package_name: App package name.
+            images: Local image paths (PNG or JPEG) by language, then image type.
+
+        Returns:
+            Result with the number of images deleted and uploaded.
+        """
+        self._logger.info("Replacing listing images", package_name=package_name)
+        edit_id: str | None = None
+        try:
+            # Checked up front: one bad path must not surface after many uploads.
+            image_sets = _validated_image_sets(images)
+            service = self._get_service()
+            edit_id = self._create_edit(package_name)
+
+            deleted_count = 0
+            uploaded_count = 0
+            for language, image_type, paths in image_sets:
+                cleared = self._execute(
+                    service.edits()
+                    .images()
+                    .deleteall(
+                        packageName=package_name,
+                        editId=edit_id,
+                        language=language,
+                        imageType=image_type,
+                    )
+                )
+                deleted_count += len(cleared.get("deleted", []))
+                for path in paths:
+                    self._upload_image_to_edit(package_name, edit_id, language, image_type, path)
+                    uploaded_count += 1
+            self._commit_edit(package_name, edit_id)
+            return ListingImagesReplaceResult(
+                success=True,
+                package_name=package_name,
+                deleted_count=deleted_count,
+                uploaded_count=uploaded_count,
+                message=(
+                    f"Replaced {len(image_sets)} image set(s): "
+                    f"deleted {deleted_count}, uploaded {uploaded_count} image(s)"
+                ),
+            )
+        except Exception as e:
+            return self._fail_result(
+                ListingImagesReplaceResult,
+                "Failed to replace listing images",
+                e,
+                edit_id=edit_id,
+                package_name=package_name,
             )
 
     # =========================================================================

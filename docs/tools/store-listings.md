@@ -147,3 +147,26 @@ Delete all images for a language and image type, then commit the edit. **Write.*
 ```python
 delete_all_images("com.example.myapp", language="en-US", image_type="phoneScreenshots")
 ```
+
+### replace_listing_images
+
+Replace whole sets of images across languages and image types, committed as one change. **Write.** Disabled in [read-only mode](../configuration.md#read-only-mode).
+
+Each named language and image type is cleared and refilled in the given order. Sets you do not name keep their images. If any step fails, nothing is committed and the live listing stays as it was.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `package_name` | string | Yes | App package name |
+| `images` | object | Yes | Local image paths (PNG or JPEG) by language, then image type |
+
+```python
+replace_listing_images(
+    "com.example.myapp",
+    images={
+        "en-US": {
+            "icon": ["/img/icon.png"],
+            "phoneScreenshots": ["/img/1.png", "/img/2.png"],
+        },
+    },
+)
+```

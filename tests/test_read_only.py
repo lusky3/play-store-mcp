@@ -490,6 +490,10 @@ WRITE_TOOLS = [
             "image_type": "phoneScreenshots",
         },
     ),
+    (
+        "replace_listing_images",
+        {"package_name": "com.example.app", "images": {"en-US": {"icon": ["icon.png"]}}},
+    ),
     ("create_user", {"developer_id": "dev123", "user": {"email": "a@b.com"}}),
     (
         "update_user",

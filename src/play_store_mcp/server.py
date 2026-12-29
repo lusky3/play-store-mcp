@@ -3633,6 +3633,38 @@ def delete_all_images(package_name: str, language: str, image_type: str) -> dict
     return result.model_dump()
 
 
+@mcp.tool()
+def replace_listing_images(
+    package_name: str, images: dict[str, dict[str, list[str]]]
+) -> dict[str, Any]:
+    """Replace whole sets of store-listing images and commit them as one change.
+
+    Prefer this to repeated upload_image and delete_all_images calls, which each
+    commit an edit of their own. Every named language and image type is cleared
+    and refilled in the given order; sets that are not named keep their images.
+    If any step fails, the live listing stays as it was.
+
+    Disabled in read-only mode.
+
+    Args:
+        package_name: App package name
+        images: Local image paths (PNG or JPEG) by language (BCP-47 tag), then
+            image type, e.g. {"en-US": {"icon": ["/img/icon.png"],
+            "phoneScreenshots": ["/img/1.png", "/img/2.png"]}}. Image types:
+            phoneScreenshots, sevenInchScreenshots, tenInchScreenshots,
+            tvScreenshots, wearScreenshots, icon, featureGraphic, tvBanner
+
+    Returns:
+        Result with success status and the number of images deleted and uploaded
+    """
+    if blocked := _read_only_block("replace_listing_images"):
+        return blocked
+    client = get_client_from_context()
+
+    result = client.replace_listing_images(package_name=package_name, images=images)
+    return result.model_dump()
+
+
 # =============================================================================
 # Validation Tools
 # =============================================================================
